@@ -1,5 +1,5 @@
 import { relative } from "node:path";
-import type { LogDocument } from "../../collectors/build-logs.js";
+import { lineNumber, type LogDocument } from "../../collectors/build-logs.js";
 import { finding, sentence, type Rule, type RuleContext } from "../../engine/rule.js";
 import type { ParsedLog } from "../../parsers/index.js";
 import { findIndex, flatten, logEvidence } from "../../parsers/types.js";
@@ -1449,7 +1449,7 @@ export const ninjaPathTooLong: Rule = {
         evidence.push({
           source: "log",
           file: log.doc.path,
-          line: ninjaPath.index + 1,
+          line: lineNumber(log.doc, ninjaPath.index),
           detail: `ninja from Android SDK CMake ${cmake}${bundled ? ` (bundles ninja ${bundled})` : ""}`,
         });
       const expo = ctx.project?.kind === "expo";
@@ -1835,7 +1835,10 @@ export const kotlinMetadataIncompatible: Rule = {
         const c = KOTLIN_METADATA.test(lines[i]!) ? CLASS_METADATA.exec(text) : null;
         if (c) hit = { index: i, cls: c[1]!, actual: c[2]!, compiler: c[3]!, readsUpTo: c[4]! };
         else {
-          const m = MODULE_METADATA.exec(lines[i]!);
+          // The literal check keeps MODULE_METADATA's leading \S+? from scanning long lines.
+          const m = /Module was compiled with an incompatible version of Kotlin/.test(lines[i]!)
+            ? MODULE_METADATA.exec(lines[i]!)
+            : null;
           if (m) hit = { index: i, actual: m[2]!, compiler: m[3]! };
         }
       }

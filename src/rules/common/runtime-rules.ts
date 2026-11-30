@@ -1,6 +1,6 @@
 import { finding, type Rule } from "../../engine/rule.js";
 import { findNativeModuleOwner } from "../expo/native-modules.js";
-import { JAVA_TIME_API } from "../android/compat.js";
+import { JAVA_TIME_API, PREBUILT_ABI_GAPS, PREBUILT_ABI_GAPS_VERIFIED } from "../android/compat.js";
 import { EAS_UPDATE_ENV } from "../javascript/compat.js";
 import { REFLECTIVE_CONSTRUCTOR } from "../android/runtime-rules.js";
 import type { ParsedLog } from "../../parsers/index.js";
@@ -426,13 +426,16 @@ export const androidFatalException: Rule = {
     platforms: ["android"],
     scope: "log",
     trigger: "Logcat 'FATAL EXCEPTION' block from AndroidRuntime.",
-    evidence: "The exception class, message, process, and 'Caused by' chain.",
+    evidence:
+      "The exception class, message, process, and 'Caused by' chain; for a native library that isn't packaged for the device, the installed version of a package known to ship too few ABIs.",
     versionScope: "Android (all versions)",
     references: [
       "https://developer.android.com/studio/debug/logcat",
       "https://reactnative.dev/docs/signed-apk-android",
+      "https://developer.android.com/ndk/guides/abis",
+      ...PREBUILT_ABI_GAPS.flatMap((g) => g.sources),
     ],
-    lastVerified: "2026-10-25",
+    lastVerified: PREBUILT_ABI_GAPS_VERIFIED,
     fixtures: [
       "logs/runtime-android-unable-to-load-script.log",
       "logs/runtime-android-js-exception.log",
@@ -442,6 +445,7 @@ export const androidFatalException: Rule = {
       "logs/studio-logcat-fatal-npe.log",
       "logs/expo-issue-android7-java-time.log",
       "logs/rn-issue-trimmed-logcat-websocket.log",
+      "logs/expo-issue-sqlite-abi-unsatisfied-link.log",
     ],
   },
   run(ctx) {
@@ -532,17 +536,40 @@ export const androidFatalException: Rule = {
           references = JAVA_TIME_API.sources;
         } else if (
           /UnsatisfiedLinkError/.test(fatal.exception + all) &&
-          /couldn't find DSO to load|lib\w+\.so/.test(all)
+          /couldn't find DSO to load|lib[\w.+-]+\.so/.test(all)
         ) {
-          const lib = /(lib[\w-]+\.so)/.exec(all)?.[1];
-          title = `Native library ${lib ?? ""} could not be loaded`.replace("  ", " ");
-          confidence = "medium";
-          explanation = `The app couldn't load the native library ${lib ?? "named in the log"}. Possible causes: the library wasn't packaged for this device's ABI, the JavaScript engine settings (for example hermesEnabled) don't match the dependencies, or native dependencies are out of sync.`;
+          const lib = /(lib[\w.+-]+\.so)/.exec(all)?.[1];
+          // dlopen: no copy of the library for this device's ABI was packaged at all.
+          const notPackaged =
+            /dlopen failed: library "[^"]+" not found|couldn't find DSO to load/.test(all);
+          const gap = PREBUILT_ABI_GAPS.find((g) => g.library === lib);
+          const gapVersion = gap ? ctx.project?.installedVersion(gap.pkg) : undefined;
+          const knownBroken = gap && gapVersion && gap.brokenVersions.includes(gapVersion);
+          title = knownBroken
+            ? `${gap.pkg} ${gapVersion} ships ${lib} for ${gap.abis}, so the app crashes on other devices`
+            : `Native library ${lib ?? ""} could not be loaded`.replace("  ", " ");
+          confidence = knownBroken ? "high" : "medium";
+          if (gap && gapVersion)
+            evidence.push({ source: "project", detail: `${gap.pkg}: installed ${gapVersion}` });
+          explanation =
+            `The app couldn't load the native library ${lib ?? "named in the log"}.` +
+            (notPackaged
+              ? " The loader found no copy of it at all, so the APK has no build of the library for this device's ABI (arm64-v8a, armeabi-v7a, x86 or x86_64)."
+              : "") +
+            (gap
+              ? ` ${gap.pkg} ${gap.brokenVersions.join(", ")} was published with ${lib} for ${gap.abis}, which crashes 32-bit ARM devices and x86/x86_64 emulators; ${gap.fixedIn} ships all ABIs (${gap.sources.map((u) => u.replace("https://github.com/", "").replace("/issues/", "#")).join(", ")}).${gapVersion && !knownBroken ? ` The installed ${gapVersion} isn't one of the affected versions.` : ""}`
+              : " Possible causes: the library wasn't packaged for this device's ABI, the JavaScript engine settings (for example hermesEnabled) don't match the dependencies, or native dependencies are out of sync.");
           nextSteps = [
-            "Check that the APK contains the library for the device ABI (`unzip -l app.apk | grep <lib>`).",
+            ...(gap
+              ? [
+                  `Update ${gap.pkg} to ${gap.fixedIn} or later (\`npx expo install ${gap.pkg}\`), then rebuild.`,
+                ]
+              : []),
+            `Check which ABIs the APK contains: \`unzip -l app.apk | grep ${lib ?? "<lib>"}\`, and the device's ABI: \`adb shell getprop ro.product.cpu.abi\`.`,
             "Check hermesEnabled in android/gradle.properties and any abiFilters/splits settings.",
             "Clean and rebuild native code (`cd android && ./gradlew clean`).",
           ];
+          if (gap) references = [...gap.sources];
         } else if (/JavascriptException/.test(fatal.exception)) {
           const missing = NATIVE_MODULE_MISSING.exec(fatal.message);
           const moduleName = missing?.[1] ?? missing?.[2];

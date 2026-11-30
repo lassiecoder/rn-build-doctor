@@ -1,0 +1,15 @@
+> Configure project :expo-task-manager
+
+FAILURE: Build failed with an exception.
+
+* Where:
+Build file '/Users/dev/app/node_modules/expo-task-manager/android/build.gradle' line: 19
+
+* What went wrong:
+A problem occurred evaluating project ':expo-task-manager'.
+> Project with path ':unimodules-app-loader' could not be found in project ':expo-task-manager'.
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+
+BUILD FAILED in 4s

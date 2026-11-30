@@ -10,7 +10,7 @@ Every rule has a stable id, a documented trigger, the evidence it attaches, its 
 
 High confidence in a finding doesn't mean the suggested fix is safe for your project. Review each next step.
 
-74 rules: 15 project checks (`scan`) and 59 log rules (`analyze`).
+82 rules: 15 project checks (`scan`) and 67 log rules (`analyze`).
 
 ## Project checks (`scan`)
 
@@ -478,6 +478,34 @@ High confidence in a finding doesn't mean the suggested fix is safe for your pro
 | Regression fixtures | `tests/fixtures/logs/real-kotlin21-metadata-incompatible.log`<br>`tests/fixtures/logs/expo-issue-kotlin-metadata-wrapped.log`                                                                                                                              |
 | Last verified       | 2026-10-25                                                                                                                                                                                                                                                 |
 
+### `android.gradle-project-not-found`
+
+**A build script depends on a Gradle project that isn't in the build**
+
+| Field               | Value                                                                                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | android                                                                                                                                                           |
+| Applicable versions | All Gradle versions; expo-task-manager source builds (checked through 58.0.14)                                                                                    |
+| Trigger             | Gradle's "Project with path ':x' could not be found in project ':y'" (or in root project).                                                                        |
+| Evidence            | The Gradle error with both projects, and with the project, whether npm packages for them are installed and the app's autolinking.buildFromSource list.            |
+| Sources             | <https://docs.gradle.org/current/userguide/multi_project_builds.html><br><https://github.com/expo/expo/issues/53272><br><https://github.com/expo/expo/pull/53275> |
+| Regression fixtures | `tests/fixtures/logs/expo-issue-task-manager-project-not-found.log`                                                                                               |
+| Last verified       | 2026-11-30                                                                                                                                                        |
+
+### `android.precompiled-header-c-sources`
+
+**Shared precompiled headers break a native library that compiles C**
+
+| Field               | Value                                                                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | android, expo                                                                                                                                                                                |
+| Applicable versions | Expo SDK 58 with expo-build-properties android.usePrecompiledHeaders                                                                                                                         |
+| Trigger             | CMake's 'Unable to resolve full path of PCH-header' for the shared appmodules_pch header, during an Android native build.                                                                    |
+| Evidence            | The CMake error with the library's CMakeLists.txt and target, and with the project, the expo-build-properties usePrecompiledHeaders setting.                                                 |
+| Sources             | <https://github.com/expo/expo/issues/53303><br><https://docs.expo.dev/versions/latest/sdk/build-properties/><br><https://cmake.org/cmake/help/latest/command/target_precompile_headers.html> |
+| Regression fixtures | `tests/fixtures/logs/expo-issue-pch-c-sources.log`                                                                                                                                           |
+| Last verified       | 2026-11-30                                                                                                                                                                                   |
+
 ### `android.java-not-found`
 
 **gradlew couldn't find a Java installation**
@@ -561,6 +589,34 @@ High confidence in a finding doesn't mean the suggested fix is safe for your pro
 | Sources             | <https://github.com/gradle/foojay-toolchains#readme><br><https://github.com/gradle/foojay-toolchains/issues/151><br><https://github.com/react/react-native/issues/56287>               |
 | Regression fixtures | `tests/fixtures/logs/rn-issue-foojay-gradle9.log`<br>`tests/fixtures/projects/rn083-foojay`                                                                                            |
 | Last verified       | 2026-11-05                                                                                                                                                                             |
+
+### `expo.image-cache-race`
+
+**Expo's image cache returned a half-written image during prebuild**
+
+| Field               | Value                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | expo                                                                                                                            |
+| Applicable versions | Expo SDK 58 (@expo/image-utils without sharp); intermittent                                                                     |
+| Trigger             | Expo CLI (prebuild, EAS Build) output 'Could not find MIME for Buffer <null>' from Jimp while a config plugin generates images. |
+| Evidence            | The error and the plugin step it came from, and with the project, whether a splash image is reused for the dark theme.          |
+| Sources             | <https://github.com/expo/expo/issues/53644><br><https://github.com/expo/expo/pull/53182>                                        |
+| Regression fixtures | `tests/fixtures/logs/expo-issue-prebuild-splash-mime-race.log`                                                                  |
+| Last verified       | 2026-11-30                                                                                                                      |
+
+### `expo.eas-ci-not-boolean`
+
+**EAS CLI crashes because CI isn't true, false, 1 or 0**
+
+| Field               | Value                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | expo                                                                                                                      |
+| Applicable versions | eas-cli with getenv 1.0.0 (Xcode Cloud sets CI=TRUE)                                                                      |
+| Trigger             | EAS CLI output 'GetEnv.NoBoolean: <value> is not a boolean.' with a stack through eas-cli (or a CI=<value> command line). |
+| Evidence            | The error and the eas-cli frame, and whether the command line sets CI.                                                    |
+| Sources             | <https://github.com/expo/eas-cli/issues/4978><br><https://github.com/expo/eas-cli/pull/4983>                              |
+| Regression fixtures | `tests/fixtures/logs/eas-issue-ci-not-boolean.log`                                                                        |
+| Last verified       | 2026-11-30                                                                                                                |
 
 ### `expo.config-evaluation-failed`
 
@@ -660,6 +716,34 @@ High confidence in a finding doesn't mean the suggested fix is safe for your pro
 | Regression fixtures | `tests/fixtures/logs/expo-issue-hermesc-invalid-destructuring.log`                                                                                                                                                                    |
 | Last verified       | 2026-11-05                                                                                                                                                                                                                            |
 
+### `javascript.babel-plugin-missing`
+
+**Babel needs a plugin for syntax in this file**
+
+| Field               | Value                                                                                                                                                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | javascript                                                                                                                                                                                                             |
+| Applicable versions | @babel/core 7 (Metro, Expo CLI); class static blocks with @react-native/babel-preset through 0.89.0-rc.3                                                                                                               |
+| Trigger             | Babel's '<Feature> are not enabled. Please add `@babel/plugin-…` to your configuration.' or "Support for the experimental syntax 'x' isn't currently enabled" while bundling.                                          |
+| Evidence            | The Babel error with the file and the plugin Babel names, the next line for the add-plugin hint, and with the project, the preset in use.                                                                              |
+| Sources             | <https://babeljs.io/docs/plugins><br><https://babeljs.io/docs/babel-plugin-transform-class-static-block><br><https://github.com/react/react-native/issues/59853><br><https://github.com/react/react-native/pull/59854> |
+| Regression fixtures | `tests/fixtures/logs/rn-issue-babel-static-block.log`<br>`tests/fixtures/logs/metro-babel-experimental-syntax.log`                                                                                                     |
+| Last verified       | 2026-11-30                                                                                                                                                                                                             |
+
+### `javascript.codegen-spec-error`
+
+**React Native codegen rejected a native module spec**
+
+| Field               | Value                                                                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | javascript, android, ios                                                                                                                                                        |
+| Applicable versions | React Native New Architecture codegen; Record<string, T> unsupported through 0.89.0-rc.3                                                                                        |
+| Trigger             | React Native codegen output '<Name>ParserError: Module <Spec>: <message>' (for example UnsupportedGenericParserError) during pod install, a Gradle build, or a codegen run.     |
+| Evidence            | The codegen error with the spec name and the reason.                                                                                                                            |
+| Sources             | <https://reactnative.dev/docs/the-new-architecture/using-codegen><br><https://github.com/react/react-native/issues/59981><br><https://github.com/react/react-native/pull/60079> |
+| Regression fixtures | `tests/fixtures/logs/rn-issue-codegen-record.log`                                                                                                                               |
+| Last verified       | 2026-11-30                                                                                                                                                                      |
+
 ### `javascript.lockfile-out-of-sync`
 
 **The lockfile doesn't match package.json**
@@ -688,19 +772,47 @@ High confidence in a finding doesn't mean the suggested fix is safe for your pro
 | Regression fixtures | `tests/fixtures/logs/eas-issue-npm-ebaddevengines.log`                                                                    |
 | Last verified       | 2026-11-05                                                                                                                |
 
+### `ios.scheme-or-target-not-found`
+
+**The iOS build looked for a scheme or target the Xcode project doesn't have**
+
+| Field               | Value                                                                                                                                                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | ios, expo                                                                                                                                                                                                                              |
+| Applicable versions | Xcode projects built by EAS Build or fastlane; non-ASCII app names in Expo SDK 58+ managed projects                                                                                                                                    |
+| Trigger             | EAS Build or fastlane output "Could not find target 'X' in project.pbxproj" or "scheme 'X' does not exist, make sure it's marked as shared".                                                                                           |
+| Evidence            | The error line with the scheme or target name, and with the project, the app name from app.json and the name EAS CLI's bundled sanitizer derives from it.                                                                              |
+| Sources             | <https://github.com/expo/eas-cli/issues/4715><br><https://github.com/expo/eas-cli/issues/4921><br><https://github.com/expo/eas-cli/pull/4802><br><https://github.com/expo/expo/pull/49143><br><https://docs.expo.dev/eas/json/#scheme> |
+| Regression fixtures | `tests/fixtures/logs/eas-issue-scheme-non-ascii-name.log`<br>`tests/fixtures/logs/eas-issue-target-non-ascii-name.log`                                                                                                                 |
+| Last verified       | 2026-11-30                                                                                                                                                                                                                             |
+
+### `ios.xcodeproj-shared-file-reference`
+
+**Xcode refuses a project where one file reference is in two groups**
+
+| Field               | Value                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | ios, expo                                                                                                                       |
+| Applicable versions | Xcode 27+; Expo projects whose config plugins add extension targets                                                             |
+| Trigger             | Xcode's 'The reference "X" is a member of more than one group, which is not allowed.' when opening or building the project.     |
+| Evidence            | The Xcode error with the file name, and with the project, whether both expo-sharing and expo-widgets are configured as plugins. |
+| Sources             | <https://github.com/expo/expo/issues/52987><br><https://github.com/expo/expo/pull/53206>                                        |
+| Regression fixtures | `tests/fixtures/logs/expo-issue-xcode27-group-member-of-more-than-one.log`                                                      |
+| Last verified       | 2026-11-30                                                                                                                      |
+
 ### `ios.stale-node-binary`
 
-**An Xcode script phase runs a node that no longer exists**
+**An Xcode script phase can't run node**
 
-| Field               | Value                                                                                                                                                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Platforms           | ios                                                                                                                                                                                                                       |
-| Applicable versions | React Native 0.69+ (.xcode.env / .xcode.env.local NODE_BINARY)                                                                                                                                                            |
-| Trigger             | An Xcode script phase line '<Script-….sh>: line N: <absolute path>/node: No such file or directory'.                                                                                                                      |
-| Evidence            | The script error lines with the missing node path, the script phases that failed, and with the project, the NODE_BINARY line in ios/.xcode.env.local.                                                                     |
-| Sources             | <https://github.com/react/react-native/issues/59538><br><https://github.com/react/react-native/issues/51466><br><https://github.com/react/react-native/blob/main/packages/react-native/scripts/xcode/with-environment.sh> |
-| Regression fixtures | `tests/fixtures/logs/rn-issue-xcode-env-local-stale-node.log`<br>`tests/fixtures/projects/rn088-stale-xcode-env`                                                                                                          |
-| Last verified       | 2026-11-05                                                                                                                                                                                                                |
+| Field               | Value                                                                                                                                                                                                                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | ios                                                                                                                                                                                                                                                                        |
+| Applicable versions | React Native 0.69+ (.xcode.env / .xcode.env.local NODE_BINARY)                                                                                                                                                                                                             |
+| Trigger             | An Xcode script phase line '<Script-….sh>: line N: <absolute path>/node: No such file or directory' or '…/node: cannot execute binary file'.                                                                                                                               |
+| Evidence            | The script error lines with the node path, whether the build still reported success, and with the project, the NODE_BINARY line in ios/.xcode.env.local.                                                                                                                   |
+| Sources             | <https://github.com/react/react-native/issues/59538><br><https://github.com/react/react-native/issues/51466><br><https://github.com/react/react-native/blob/main/packages/react-native/scripts/xcode/with-environment.sh><br><https://github.com/expo/eas-cli/issues/4872> |
+| Regression fixtures | `tests/fixtures/logs/rn-issue-xcode-env-local-stale-node.log`<br>`tests/fixtures/projects/rn088-stale-xcode-env`<br>`tests/fixtures/logs/eas-issue-node-cannot-execute.log`                                                                                                |
+| Last verified       | 2026-11-30                                                                                                                                                                                                                                                                 |
 
 ### `ios.swift-compiler-crash`
 
@@ -804,15 +916,15 @@ High confidence in a finding doesn't mean the suggested fix is safe for your pro
 
 **Xcode 27 reports a successful command as failed**
 
-| Field               | Value                                                                                                                   |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Platforms           | ios                                                                                                                     |
-| Applicable versions | Xcode 27; expo-modules-jsi before 58.0.4                                                                                |
-| Trigger             | Xcode output 'error: the following command failed with exit code 0 but produced no further output'.                     |
-| Evidence            | The error line, the script phase or package named nearby, and with the project, the installed expo-modules-jsi version. |
-| Sources             | <https://github.com/expo/expo/issues/50482><br><https://github.com/expo/expo/pull/50587>                                |
-| Regression fixtures | `tests/fixtures/logs/expo-issue-xcode27-jsi-exit-code-0.log`                                                            |
-| Last verified       | 2026-10-25                                                                                                              |
+| Field               | Value                                                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | ios                                                                                                                                      |
+| Applicable versions | Xcode 27; expo-modules-jsi before 58.0.4, and again from 58.0.23 (Xcode 27.1, checked through 58.0.24)                                   |
+| Trigger             | Xcode output 'error: the following command failed with exit code 0 but produced no further output'.                                      |
+| Evidence            | The error line, the script phase or package named nearby, and with the project, the installed expo-modules-jsi version.                  |
+| Sources             | <https://github.com/expo/expo/issues/50482><br><https://github.com/expo/expo/pull/50587><br><https://github.com/expo/expo/issues/54187>  |
+| Regression fixtures | `tests/fixtures/logs/expo-issue-xcode27-jsi-exit-code-0.log`<br>`tests/fixtures/logs/expo-issue-xcode271-jsi-exit-code-0-regression.log` |
+| Last verified       | 2026-11-30                                                                                                                               |
 
 ### `ios.codegen-dependency-cycle`
 
@@ -874,15 +986,15 @@ High confidence in a finding doesn't mean the suggested fix is safe for your pro
 
 **Native iOS compilation error**
 
-| Field               | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Platforms           | ios                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Applicable versions | Xcode 14+; header namespacing in React Native 0.87+; expo-modules-autolinking 56.x/57.x framework headers; Expo SDK 56-58 minimum Xcode                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Trigger             | Clang/Swift diagnostics '<file>:<line>:<col>: error: <message>' in an Xcode build log (or in a pasted excerpt naming an Apple source file), or a bare 'error: …' with Xcode's '(in target 'X' from project 'Pods')' suffix.                                                                                                                                                                                                                                                                                                                                                                                  |
-| Evidence            | The first compiler errors with file and position, and the dependency (npm package or pod) that owns the file with its installed version. For a React Native header ('RCT*.h') not found on React Native 0.87+, the React Native version. For a 'React/…' header in Expo SDK 56/57, the installed expo-modules-autolinking version and ios.useFrameworks. The Xcode version printed in the log, compared with the Expo SDK's minimum.                                                                                                                                                                         |
-| Sources             | <https://reactnative.dev/docs/integration-with-existing-apps><br><https://guides.cocoapods.org/using/using-cocoapods.html><br><https://reactnative.dev/blog/2026/08/11/react-native-0.87#headers-breaking-changes><br><https://github.com/expo/expo/issues/48781><br><https://github.com/expo/expo/issues/48664><br><https://github.com/expo/expo/pull/48869><br><https://github.com/expo/expo/pull/48665><br><https://docs.expo.dev/versions/latest/><br><https://github.com/expo/expo/issues/48802>                                                                                                        |
-| Regression fixtures | `tests/fixtures/logs/ios-header-not-found.log`<br>`tests/fixtures/logs/real-rn087-ios-unnamespaced-header.log`<br>`tests/fixtures/logs/real-xcode26-pod-swift-compile-error.log`<br>`tests/fixtures/logs/expo-issue-react-header-framework-wrapped.log`<br>`tests/fixtures/logs/expo-issue-react-header-fatal-wrapped.log`<br>`tests/fixtures/logs/expo-issue-jsi-xcode263.log`<br>`tests/fixtures/logs/expo-issue-swift-error-no-column.log`<br>`tests/fixtures/projects/expo57-framework-headers`<br>`tests/fixtures/projects/rn088-ios-pods`<br>`tests/fixtures/logs/expo-cli-targeted-compile-error.log` |
-| Last verified       | 2026-10-25                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Field               | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | ios                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Applicable versions | Xcode 14+; header namespacing in React Native 0.87+; expo-modules-autolinking 56.x/57.x framework headers; Expo SDK 56-58 minimum Xcode                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Trigger             | Clang/Swift diagnostics '<file>:<line>:<col>: error: <message>' in an Xcode build log (or in a pasted excerpt naming an Apple source file), or a bare 'error: …' with Xcode's '(in target 'X' from project 'Pods')' suffix.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Evidence            | The first compiler errors with file and position, and the dependency (npm package or pod) that owns the file with its installed version. For a React Native header ('RCT*.h') not found on React Native 0.87+, the React Native version. For a 'React/…' header in Expo SDK 56/57, the installed expo-modules-autolinking version and ios.useFrameworks. The Xcode version printed in the log, compared with the Expo SDK's minimum.                                                                                                                                                                                                                                                                                                              |
+| Sources             | <https://reactnative.dev/docs/integration-with-existing-apps><br><https://guides.cocoapods.org/using/using-cocoapods.html><br><https://reactnative.dev/blog/2026/08/11/react-native-0.87#headers-breaking-changes><br><https://github.com/expo/expo/issues/48781><br><https://github.com/expo/expo/issues/48664><br><https://github.com/expo/expo/pull/48869><br><https://github.com/expo/expo/pull/48665><br><https://docs.expo.dev/versions/latest/><br><https://github.com/expo/expo/issues/48802><br><https://github.com/expo/expo/issues/53666><br><https://github.com/expo/expo/pull/53668><br><https://github.com/expo/expo/issues/53481>                                                                                                  |
+| Regression fixtures | `tests/fixtures/logs/expo-issue-dev-launcher-axis-behavior.log`<br>`tests/fixtures/logs/expo-issue-sqlite-stale-module-cache.log`<br>`tests/fixtures/logs/ios-header-not-found.log`<br>`tests/fixtures/logs/real-rn087-ios-unnamespaced-header.log`<br>`tests/fixtures/logs/real-xcode26-pod-swift-compile-error.log`<br>`tests/fixtures/logs/expo-issue-react-header-framework-wrapped.log`<br>`tests/fixtures/logs/expo-issue-react-header-fatal-wrapped.log`<br>`tests/fixtures/logs/expo-issue-jsi-xcode263.log`<br>`tests/fixtures/logs/expo-issue-swift-error-no-column.log`<br>`tests/fixtures/projects/expo57-framework-headers`<br>`tests/fixtures/projects/rn088-ios-pods`<br>`tests/fixtures/logs/expo-cli-targeted-compile-error.log` |
+| Last verified       | 2026-11-30                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ### `ios.linker-error`
 
@@ -958,15 +1070,15 @@ High confidence in a finding doesn't mean the suggested fix is safe for your pro
 
 **Android app crashed with a fatal exception**
 
-| Field               | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Platforms           | android                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Applicable versions | Android (all versions)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Trigger             | Logcat 'FATAL EXCEPTION' block from AndroidRuntime.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Evidence            | The exception class, message, process, and 'Caused by' chain.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Sources             | <https://developer.android.com/studio/debug/logcat><br><https://reactnative.dev/docs/signed-apk-android>                                                                                                                                                                                                                                                                                                                                                                                        |
-| Regression fixtures | `tests/fixtures/logs/runtime-android-unable-to-load-script.log`<br>`tests/fixtures/logs/runtime-android-js-exception.log`<br>`tests/fixtures/logs/logcat-fatal-native-module-init-failed.log`<br>`tests/fixtures/logs/logcat-fatal-npe-app-frame.log`<br>`tests/fixtures/logs/logcat-fatal-wrapped-soloader.log`<br>`tests/fixtures/logs/studio-logcat-fatal-npe.log`<br>`tests/fixtures/logs/expo-issue-android7-java-time.log`<br>`tests/fixtures/logs/rn-issue-trimmed-logcat-websocket.log` |
-| Last verified       | 2026-10-25                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Field               | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platforms           | android                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Applicable versions | Android (all versions)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Trigger             | Logcat 'FATAL EXCEPTION' block from AndroidRuntime.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Evidence            | The exception class, message, process, and 'Caused by' chain; for a native library that isn't packaged for the device, the installed version of a package known to ship too few ABIs.                                                                                                                                                                                                                                                                                                                                                                               |
+| Sources             | <https://developer.android.com/studio/debug/logcat><br><https://reactnative.dev/docs/signed-apk-android><br><https://developer.android.com/ndk/guides/abis><br><https://github.com/expo/expo/issues/53966><br><https://github.com/expo/expo/issues/53673>                                                                                                                                                                                                                                                                                                           |
+| Regression fixtures | `tests/fixtures/logs/runtime-android-unable-to-load-script.log`<br>`tests/fixtures/logs/runtime-android-js-exception.log`<br>`tests/fixtures/logs/logcat-fatal-native-module-init-failed.log`<br>`tests/fixtures/logs/logcat-fatal-npe-app-frame.log`<br>`tests/fixtures/logs/logcat-fatal-wrapped-soloader.log`<br>`tests/fixtures/logs/studio-logcat-fatal-npe.log`<br>`tests/fixtures/logs/expo-issue-android7-java-time.log`<br>`tests/fixtures/logs/rn-issue-trimmed-logcat-websocket.log`<br>`tests/fixtures/logs/expo-issue-sqlite-abi-unsatisfied-link.log` |
+| Last verified       | 2026-11-30                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ### `runtime.ios-crash`
 

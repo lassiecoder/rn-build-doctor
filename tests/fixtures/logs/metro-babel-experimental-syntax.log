@@ -1,0 +1,14 @@
+Starting Metro Bundler
+
+Android Bundling failed 812ms index.js (1 module)
+
+SyntaxError: SyntaxError: /Users/dev/app/src/store.ts: Support for the experimental syntax 'decorators' isn't currently enabled (4:1):
+
+  2 | import { observable } from 'mobx';
+  3 |
+> 4 | @observable
+    | ^
+  5 | class Store {}
+
+Add @babel/plugin-proposal-decorators (https://github.com/babel/babel/tree/main/packages/babel-plugin-proposal-decorators) to the 'plugins' section of your Babel config to enable transformation.
+If you want to leave it as-is, add @babel/plugin-syntax-decorators (https://github.com/babel/babel/tree/main/packages/babel-plugin-syntax-decorators) to the 'plugins' section to enable parsing.

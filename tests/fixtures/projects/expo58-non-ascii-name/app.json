@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Ladanın Feneri",
+    "slug": "ladanin-feneri",
+    "ios": {
+      "bundleIdentifier": "com.example.ladaninfeneri"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Cannot locate tasks that match ':app:assembleStaging' as task 'assembleStaging' not found in project ':app'.
+
+* Try:
+> Run gradlew tasks to get a list of available tasks.
+
+BUILD FAILED in 2s

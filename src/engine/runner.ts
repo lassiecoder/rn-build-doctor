@@ -1,3 +1,4 @@
+import { compareText } from "../compare.js";
 import {
   FindingSchema,
   type DraftFinding,
@@ -73,10 +74,10 @@ export function finalize(drafts: DraftFinding[]): Finding[] {
     (a, b) =>
       SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
       CONFIDENCE_ORDER[a.confidence] - CONFIDENCE_ORDER[b.confidence] ||
-      (a.evidence[0]?.file ?? "").localeCompare(b.evidence[0]?.file ?? "") ||
+      compareText(a.evidence[0]?.file ?? "", b.evidence[0]?.file ?? "") ||
       (a.evidence[0]?.line ?? 0) - (b.evidence[0]?.line ?? 0) ||
-      a.ruleId.localeCompare(b.ruleId) ||
-      a.title.localeCompare(b.title),
+      compareText(a.ruleId, b.ruleId) ||
+      compareText(a.title, b.title),
   );
   return sorted.map((draft, index) => {
     const parsed = FindingSchema.safeParse({

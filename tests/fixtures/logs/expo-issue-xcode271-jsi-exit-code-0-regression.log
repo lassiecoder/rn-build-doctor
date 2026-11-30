@@ -1,0 +1,6 @@
+[ExpoModulesJSI] Building framework slice for iphoneos...
+xcodebuild[12345:678901] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+error: the following command failed with exit code 0 but produced no further output
+SwiftCompile normal arm64 (in target 'ExpoModulesJSI' from project 'ExpoModulesJSI')
+[ExpoModulesJSI] Built xcframework successfully in 17s
+Command PhaseScriptExecution emitted errors but did not return a nonzero exit code to indicate failure

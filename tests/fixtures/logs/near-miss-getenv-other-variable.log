@@ -1,0 +1,4 @@
+$ eas build --platform ios
+    Error: GetEnv.NoBoolean: maybe is not a boolean.
+    at Object.boolish (node_modules/getenv/index.js:70:15)
+    at Object.<anonymous> (node_modules/some-tool/build/config.js:12:20)

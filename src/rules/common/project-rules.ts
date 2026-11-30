@@ -1,3 +1,4 @@
+import { compareText } from "../../compare.js";
 import { existsSync } from "node:fs";
 import semver from "semver";
 import { loadUploadIgnore } from "../../collectors/ignore.js";
@@ -280,7 +281,7 @@ function profileEnv(profiles: Record<string, EasProfile>, name: string, depth = 
 function uniqueByName(refs: EnvReference[]): EnvReference[] {
   const seen = new Map<string, EnvReference>();
   for (const r of refs) if (!seen.has(r.name)) seen.set(r.name, r);
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...seen.values()].sort((a, b) => compareText(a.name, b.name));
 }
 
 function refEvidence(ref: EnvReference): Evidence {

@@ -8,7 +8,10 @@ import { logEvidence } from "../../parsers/types.js";
 import type { DraftFinding, Evidence } from "../../reports/schema.js";
 import {
   AGP_JDK_REQUIREMENT,
+  EXPO_PCH_C_SOURCES,
   FOOJAY_GRADLE9,
+  GRADLE_PROJECT_NOT_FOUND,
+  packageCandidatesForGradleProject,
   GRADLE_START_SCRIPT,
   HERMES_TARBALL_LAYOUT,
   RN_AUTOLINKING_CACHE,
@@ -539,6 +542,177 @@ export const foojayIncompatibleGradle: Rule = {
   },
 };
 
+// ---------------------------------------------------------------------------------------------
+
+const PROJECT_NOT_FOUND =
+  /Project with path '(:[^']+)' could not be found in (?:project '(:[^']+)'|root project '([^']+)')/;
+
+/** The installed npm package behind a Gradle project name, when autolinking named it. */
+function packageForProject(ctx: RuleContext, gradleProject: string): string | undefined {
+  if (!ctx.project) return undefined;
+  return packageCandidatesForGradleProject(gradleProject).find((name) =>
+    findPackageDir(ctx.project!.root, name),
+  );
+}
+
+export const gradleProjectNotFound: Rule = {
+  meta: {
+    id: "android.gradle-project-not-found",
+    title: "A build script depends on a Gradle project that isn't in the build",
+    platforms: ["android"],
+    scope: "log",
+    trigger:
+      "Gradle's \"Project with path ':x' could not be found in project ':y'\" (or in root project).",
+    evidence:
+      "The Gradle error with both projects, and with the project, whether npm packages for them are installed and the app's autolinking.buildFromSource list.",
+    versionScope: "All Gradle versions; expo-task-manager source builds (checked through 58.0.14)",
+    references: GRADLE_PROJECT_NOT_FOUND.sources,
+    lastVerified: GRADLE_PROJECT_NOT_FOUND.lastVerified,
+    fixtures: ["logs/expo-issue-task-manager-project-not-found.log"],
+  },
+  run(ctx) {
+    const out: DraftFinding[] = [];
+    for (const log of ctx.logs) {
+      const hit = firstMatch(log, PROJECT_NOT_FOUND);
+      if (!hit) continue;
+      const missing = hit.match[1]!;
+      const from = hit.match[2] ?? `root project '${hit.match[3]}'`;
+      const missingName = missing.replace(/^:/, "");
+      const fromName = hit.match[2]?.replace(/^:/, "");
+      const known = GRADLE_PROJECT_NOT_FOUND.knownMissingProjects[missingName];
+      const knownHere = known && known.requiredBy === fromName;
+      const pkgJson = ctx.project?.packageJson as
+        { expo?: { autolinking?: { buildFromSource?: unknown } } } | undefined;
+      const fromSource = pkgJson?.expo?.autolinking?.buildFromSource;
+      const sourceList = Array.isArray(fromSource) ? fromSource.map(String) : [];
+      const fromPkg = fromName ? packageForProject(ctx, `:${fromName}`) : undefined;
+      const missingPkg = packageForProject(ctx, missing);
+      const evidence: Evidence[] = [
+        logEvidence(log.doc, { start: Math.max(0, hit.index - 1), end: hit.index }),
+      ];
+      if (ctx.project) {
+        evidence.push({
+          source: "project",
+          detail: missingPkg
+            ? `${missingPkg} is installed in node_modules`
+            : `No installed npm package matches ${missing}`,
+        });
+        if (sourceList.length)
+          evidence.push({
+            source: "project",
+            file: "package.json",
+            detail: `expo.autolinking.buildFromSource: ${sourceList.join(", ")}`,
+          });
+      }
+      const knownConfirmed = knownHere && sourceList.includes(known.requiredBy);
+      out.push(
+        finding(this.meta, {
+          title: knownHere
+            ? `${known.requiredBy} built from source needs ${missing}, which isn't in the build`
+            : `${from} depends on Gradle project ${missing}, which settings.gradle doesn't include`,
+          severity: "error",
+          confidence: knownHere ? (knownConfirmed || !ctx.project ? "high" : "medium") : "medium",
+          explanation: knownHere
+            ? `${known.requiredBy}'s android/build.gradle declares \`implementation project('${missing}')\`. That project only exists when ${missingName} is autolinked and built from source; normally ${known.requiredBy} comes as a prebuilt AAR whose published POM points at the Maven artifact instead. So listing ${known.requiredBy} alone in expo.autolinking.buildFromSource fails while configuring it (expo/expo#53272).${knownConfirmed ? " This project's package.json lists it there." : ""} The fix (expo/expo#53275) is merged on main; ${known.requiredBy} ${known.checkedThrough} doesn't have it yet.`
+            : `The build script of ${from} refers to the Gradle project ${missing}, and Gradle stops because no such project is included in android/settings.gradle. In React Native and Expo apps, settings.gradle includes the projects autolinking finds, so ${missing} is missing from autolinking: its npm package isn't installed${missingPkg ? "" : " (none matches the name here)"}, it's excluded from autolinking (react-native.config.js, or expo.autolinking exclude), or the autolinking cache is stale.`,
+          evidence,
+          nextSteps: knownHere
+            ? [
+                `Remove ${known.requiredBy} from expo.autolinking.buildFromSource to use the prebuilt AAR, until a release with expo/expo#53275 is out.`,
+                `If you need the source build, apply the fix from expo/expo#53275 with patch-package: in node_modules/${known.requiredBy}/android/build.gradle, replace \`implementation project('${missing}')\` with \`implementation expoModule.getExpoDependency("${missingName}")\`.`,
+              ]
+            : [
+                `Check that the package providing ${missing} is installed${fromPkg ? ` (${fromPkg} needs it)` : ""}, and see what autolinking includes: \`npx react-native config\` (React Native CLI) or \`npx expo-modules-autolinking resolve --platform android\` (Expo modules).`,
+                "Delete android/build/generated/autolinking (and android/.gradle) so autolinking runs again, then build.",
+                ...(fromPkg
+                  ? [
+                      `If ${fromPkg} refers to a project that isn't a dependency of the app, check its README for a required peer package, or report it to ${fromPkg}.`,
+                    ]
+                  : []),
+              ],
+          verification: `\`cd android && ./gradlew help\` configures ${from} without the error.`,
+        }),
+      );
+    }
+    return out;
+  },
+};
+
+const PCH_HEADER = /Unable to resolve full path of PCH-header/;
+
+export const precompiledHeaderCSources: Rule = {
+  meta: {
+    id: "android.precompiled-header-c-sources",
+    title: "Shared precompiled headers break a native library that compiles C",
+    platforms: ["android", "expo"],
+    scope: "log",
+    trigger:
+      "CMake's 'Unable to resolve full path of PCH-header' for the shared appmodules_pch header, during an Android native build.",
+    evidence:
+      "The CMake error with the library's CMakeLists.txt and target, and with the project, the expo-build-properties usePrecompiledHeaders setting.",
+    versionScope: "Expo SDK 58 with expo-build-properties android.usePrecompiledHeaders",
+    references: EXPO_PCH_C_SOURCES.sources,
+    lastVerified: EXPO_PCH_C_SOURCES.lastVerified,
+    fixtures: ["logs/expo-issue-pch-c-sources.log"],
+  },
+  run(ctx) {
+    const out: DraftFinding[] = [];
+    for (const log of ctx.logs) {
+      const hit = firstMatch(log, PCH_HEADER);
+      if (!hit) continue;
+      const lines = log.doc.lines;
+      const near = lines.slice(Math.max(0, hit.index - 3), hit.index + 4).join("\n");
+      const shared = /appmodules_pch/.test(near);
+      const owner = /CMake Error in (\S+CMakeLists\.txt)/.exec(near)?.[1];
+      const pkg = owner ? packageFromPath(owner) : undefined;
+      const target = /assigned to target (\S+?),/.exec(near)?.[1];
+      const plugins = ctx.project?.appConfig.expo?.["plugins"];
+      const buildProps = Array.isArray(plugins)
+        ? plugins.find(
+            (p): p is [string, Record<string, unknown>] =>
+              Array.isArray(p) && p[0] === "expo-build-properties" && typeof p[1] === "object",
+          )
+        : undefined;
+      const android = buildProps?.[1]["android"] as Record<string, unknown> | undefined;
+      const enabled = android?.["usePrecompiledHeaders"] === true;
+      const evidence: Evidence[] = [
+        logEvidence(log.doc, {
+          start: Math.max(0, hit.index - 1),
+          end: Math.min(lines.length - 1, hit.index + 2),
+        }),
+      ];
+      if (enabled)
+        evidence.push({
+          source: "project",
+          file: "app.json",
+          detail: "expo-build-properties android.usePrecompiledHeaders: true",
+        });
+      out.push(
+        finding(this.meta, {
+          title: `CMake can't share the app's precompiled header with ${pkg ?? target ?? "a native library"}`,
+          severity: "error",
+          confidence: shared && (enabled || !ctx.project) ? "high" : "medium",
+          explanation:
+            `CMake's generate step failed${target ? ` for ${target}` : ""}${pkg ? ` (from ${pkg})` : ""}: it couldn't find the precompiled header the target was told to reuse. ` +
+            (shared
+              ? `With expo-build-properties \`${EXPO_PCH_C_SOURCES.option}: true\`, every autolinked native target reuses the app's one precompiled header (appmodules_pch), which is built for C++ only. A library that also compiles C sources needs a C precompiled header too, so CMake can't resolve it (expo/expo#53303).`
+              : "The header belongs to another target; reusing a precompiled header needs one for every language the target compiles."),
+          evidence,
+          nextSteps: [
+            `Turn the option off: remove \`${EXPO_PCH_C_SOURCES.option}\` from the expo-build-properties plugin options (or set it to false), then \`npx expo prebuild --clean\`. It only speeds up builds.`,
+            "Delete android/app/.cxx before building again, so CMake regenerates its build files.",
+          ],
+          verification: "The configureCMake tasks complete.",
+          limitations: [
+            `No upstream fix was found on ${EXPO_PCH_C_SOURCES.lastVerified}; the option can be turned on again once expo-build-properties skips targets with C sources.`,
+          ],
+        }),
+      );
+    }
+    return out;
+  },
+};
+
 export const jdkNotFound: Rule = {
   meta: {
     id: "android.jdk-not-found",
@@ -601,6 +775,8 @@ export const jdkNotFound: Rule = {
 export const androidProjectRules: Rule[] = [jdkNotFound];
 
 export const androidSetupRules: Rule[] = [
+  gradleProjectNotFound,
+  precompiledHeaderCSources,
   javaNotFound,
   autolinkingStalePath,
   cmakeCacheStale,

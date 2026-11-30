@@ -1,3 +1,4 @@
+import { compareText } from "../../compare.js";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { findPackageDir, type ProjectContext } from "../../detection/project-type.js";
@@ -44,7 +45,7 @@ export function findNativeModuleOwner(
       } catch {
         return undefined;
       }
-      entries.sort((a, b) => a.name.localeCompare(b.name));
+      entries.sort((a, b) => compareText(a.name, b.name));
       for (const entry of entries) {
         const full = join(folder, entry.name);
         if (entry.isDirectory()) {

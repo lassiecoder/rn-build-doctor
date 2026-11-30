@@ -338,6 +338,74 @@ export const GRADLE_START_SCRIPT = {
 };
 
 /**
+ * Gradle's "Project with path ':x' could not be found in project ':y'": a build script refers to a
+ * Gradle project that settings.gradle doesn't include. expo-task-manager's android/build.gradle uses
+ * `project(':unimodules-app-loader')`, which only exists when unimodules-app-loader is autolinked
+ * from source, so listing expo-task-manager alone in autolinking.buildFromSource fails
+ * (expo/expo#53272). Fixed on main by expo/expo#53275 (merged 2026-11-11); checked on 2026-11-30
+ * that expo-task-manager 58.0.14 (latest) still has the old line.
+ */
+export const GRADLE_PROJECT_NOT_FOUND = {
+  sources: [
+    "https://docs.gradle.org/current/userguide/multi_project_builds.html",
+    "https://github.com/expo/expo/issues/53272",
+    "https://github.com/expo/expo/pull/53275",
+  ],
+  lastVerified: "2026-11-30",
+  knownMissingProjects: {
+    "unimodules-app-loader": {
+      requiredBy: "expo-task-manager",
+      checkedThrough: "58.0.14",
+    },
+  } as Record<string, { requiredBy: string; checkedThrough: string }>,
+};
+
+/**
+ * With expo-build-properties `android.usePrecompiledHeaders: true`, every eligible autolinked target
+ * reuses one C++ precompiled header (`REUSE_FROM appmodules_pch`); a library that also compiles C
+ * sources then fails CMake's generate step with "Unable to resolve full path of PCH-header"
+ * (expo/expo#53303; the message is CMake's, cmLocalGenerator.cxx). No fix PR was found on
+ * 2026-11-30; turning the option off avoids it.
+ */
+export const EXPO_PCH_C_SOURCES = {
+  sources: [
+    "https://github.com/expo/expo/issues/53303",
+    "https://docs.expo.dev/versions/latest/sdk/build-properties/",
+    "https://cmake.org/cmake/help/latest/command/target_precompile_headers.html",
+  ],
+  lastVerified: "2026-11-30",
+  option: "android.usePrecompiledHeaders",
+};
+
+/**
+ * Prebuilt Android libraries published without some ABIs, so `dlopen failed: library "x.so" not
+ * found` on devices of those ABIs. expo-sqlite 57.0.5's AAR has arm64-v8a only (expo/expo#53966,
+ * #53673); 57.0.7 ships all four ABIs (maintainer reply, checked on npm 2026-11-30: 57.0.7 is the
+ * sdk-57 tag).
+ */
+export const PREBUILT_ABI_GAPS: {
+  pkg: string;
+  library: string;
+  brokenVersions: string[];
+  fixedIn: string;
+  abis: string;
+  sources: string[];
+}[] = [
+  {
+    pkg: "expo-sqlite",
+    library: "libexpo-sqlite.so",
+    brokenVersions: ["57.0.5"],
+    fixedIn: "57.0.7",
+    abis: "arm64-v8a only",
+    sources: [
+      "https://github.com/expo/expo/issues/53966",
+      "https://github.com/expo/expo/issues/53673",
+    ],
+  },
+];
+export const PREBUILT_ABI_GAPS_VERIFIED = "2026-11-30";
+
+/**
  * java.time (for example java.time.Duration) is part of Android only from API 26; on older versions a
  * class that uses it fails with NoClassDefFoundError / ClassNotFoundException "java.time.…". Core
  * library desugaring can provide a subset of java.time on older versions. Seen in expo-dev-launcher on

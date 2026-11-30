@@ -1,0 +1,6 @@
+node_modules/expo-dev-launcher/ios/SwiftUI/Navigation/DevLauncherToolbar.swift:21:7: error: cannot find 'axisBehavior' in scope
+ 19 | #if os(iOS) && compiler(>=6.4)
+ 20 |     if #available(iOS 27.1, *) {
+ 21 |       axisBehavior(.verticalPreferred)
+    |       `- error: cannot find 'axisBehavior' in scope
+** BUILD FAILED **

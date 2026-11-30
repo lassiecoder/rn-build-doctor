@@ -65,7 +65,7 @@ export const FAILURE_SIGNALS: RegExp[] = [
   // Xcode: "Command PhaseScriptExecution failed with a nonzero exit code", "Command SwiftCompile …".
   /^Command \w+ failed with a nonzero exit code/,
   // A shell script phase that couldn't find a program or file.
-  /\.sh: line \d+: .+: (?:No such file or directory|command not found)$/,
+  /\.sh: line \d+: .+: (?:No such file or directory|command not found|cannot execute binary file)\b/,
   // Compiler crash (swift-frontend, clang) and CMake configure errors.
   /^Stack dump:$/,
   /^CMake Error\b/,

@@ -1,4 +1,7 @@
+import { relative } from "node:path";
 import { findLine, readProjectFile } from "../../collectors/project-files.js";
+import { findPackageDir } from "../../detection/project-type.js";
+import { EAS_CI_BOOLEAN, EXPO_IMAGE_CACHE_RACE } from "../javascript/compat.js";
 import { finding, type Rule } from "../../engine/rule.js";
 import { logEvidence } from "../../parsers/types.js";
 import type { DraftFinding, Evidence } from "../../reports/schema.js";
@@ -200,7 +203,12 @@ export const configPluginsModuleMissing: Rule = {
         evidence.push({ source: "log", file: log.doc.path, detail: `Required from ${first}` });
       let declares: string | undefined;
       if (owner && ctx.project) {
-        const manifest = readProjectFile(ctx.project.root, `node_modules/${owner}/package.json`);
+        // Hoisted packages in a monorepo live in a parent node_modules.
+        const ownerDir = findPackageDir(ctx.project.root, owner);
+        const manifestPath = ownerDir
+          ? `${relative(ctx.project.root, ownerDir).replace(/\\/g, "/")}/package.json`
+          : `node_modules/${owner}/package.json`;
+        const manifest = readProjectFile(ctx.project.root, manifestPath);
         if (manifest.ok) {
           try {
             const pkg = JSON.parse(manifest.text) as Record<
@@ -215,7 +223,7 @@ export const configPluginsModuleMissing: Rule = {
               : "none";
             evidence.push({
               source: "project",
-              file: `node_modules/${owner}/package.json`,
+              file: manifestPath,
               detail: kinds.length
                 ? `declares ${missing} in ${declares}`
                 : `doesn't declare ${missing}`,
@@ -402,7 +410,123 @@ export const configEvaluationFailed: Rule = {
   },
 };
 
+const MIME_NULL = /Could not find MIME for Buffer <null>/;
+
+export const imageCacheRace: Rule = {
+  meta: {
+    id: "expo.image-cache-race",
+    title: "Expo's image cache returned a half-written image during prebuild",
+    platforms: ["expo"],
+    scope: "log",
+    trigger:
+      "Expo CLI (prebuild, EAS Build) output 'Could not find MIME for Buffer <null>' from Jimp while a config plugin generates images.",
+    evidence:
+      "The error and the plugin step it came from, and with the project, whether a splash image is reused for the dark theme.",
+    versionScope: "Expo SDK 58 (@expo/image-utils without sharp); intermittent",
+    references: EXPO_IMAGE_CACHE_RACE.sources,
+    lastVerified: EXPO_IMAGE_CACHE_RACE.lastVerified,
+    fixtures: ["logs/expo-issue-prebuild-splash-mime-race.log"],
+  },
+  run(ctx) {
+    const out: DraftFinding[] = [];
+    for (const log of ctx.logs) {
+      const index = log.doc.lines.findIndex((l) => MIME_NULL.test(l));
+      if (index < 0) continue;
+      const step = /\[(\w+)\.dangerous\]|\[(\w+)\.\w+\]/.exec(log.doc.lines[index]!);
+      const platform = step?.[1] ?? step?.[2];
+      // Light and dark splash images from one file share a cache entry.
+      const text = ctx.project?.appConfig.appJsonText ?? "";
+      const splash = /"expo-splash-screen"/.test(text);
+      const evidence: Evidence[] = [
+        logEvidence(log.doc, {
+          start: index,
+          end: Math.min(log.doc.lines.length - 1, index + 3),
+        }),
+      ];
+      if (splash)
+        evidence.push({
+          source: "project",
+          file: "app.json",
+          detail: "expo-splash-screen is configured",
+        });
+      out.push(
+        finding(this.meta, {
+          title: "Prebuild read a half-written image from Expo's image cache",
+          severity: "error",
+          confidence: "medium",
+          explanation: `Jimp got an empty buffer while ${platform ? `the ${platform} ` : ""}config plugins generated images. @expo/image-utils caches resized images in .expo/web/cache and reads and writes them in place, so two image jobs for the same source file and size, such as a splash image reused as the dark-theme image, can read a file the other is still writing (expo/expo#53644). It shows up intermittently, more often on busy CI runners, and only on the Jimp code path (when sharp isn't available). The images themselves are fine.`,
+          evidence,
+          nextSteps: [
+            "Run the command again; the race usually doesn't repeat.",
+            "If it keeps happening, use a separate file (a copy) for the splash screen's dark image, so the two themes don't share a cache entry.",
+            "Clear the cache folder (`rm -rf .expo/web/cache`) before prebuild in CI.",
+          ],
+          verification: "`npx expo prebuild --clean` completes.",
+          limitations: [
+            `The atomic-write fix (expo/expo#53182) was open on ${EXPO_IMAGE_CACHE_RACE.lastVerified}.`,
+          ],
+        }),
+      );
+    }
+    return out;
+  },
+};
+
+const CI_NOT_BOOLEAN = /GetEnv\.NoBoolean: (.+?) is not a boolean\./;
+
+export const easCiNotBoolean: Rule = {
+  meta: {
+    id: "expo.eas-ci-not-boolean",
+    title: "EAS CLI crashes because CI isn't true, false, 1 or 0",
+    platforms: ["expo"],
+    scope: "log",
+    trigger:
+      "EAS CLI output 'GetEnv.NoBoolean: <value> is not a boolean.' with a stack through eas-cli (or a CI=<value> command line).",
+    evidence: "The error and the eas-cli frame, and whether the command line sets CI.",
+    versionScope: "eas-cli with getenv 1.0.0 (Xcode Cloud sets CI=TRUE)",
+    references: EAS_CI_BOOLEAN.sources,
+    lastVerified: EAS_CI_BOOLEAN.lastVerified,
+    fixtures: ["logs/eas-issue-ci-not-boolean.log"],
+  },
+  run(ctx) {
+    const out: DraftFinding[] = [];
+    for (const log of ctx.logs) {
+      const index = log.doc.lines.findIndex((l) => CI_NOT_BOOLEAN.test(l));
+      if (index < 0) continue;
+      const near = log.doc.lines.slice(Math.max(0, index - 2), index + 6).join("\n");
+      // getenv throws this for any variable; only eas-cli's read of CI is diagnosed here.
+      const eas = /eas-cli|\beas\s+\w+/.test(near);
+      const ci = /\bCI=(\S+)/.exec(near)?.[1];
+      if (!eas) continue;
+      const value = CI_NOT_BOOLEAN.exec(log.doc.lines[index]!)![1]!;
+      if (!ci && !/ora\.js|flags\.js|createContext/.test(near)) continue;
+      out.push(
+        finding(this.meta, {
+          title: `EAS CLI can't read CI=${value}`,
+          severity: "error",
+          confidence: "high",
+          explanation: `EAS CLI reads the CI variable with getenv's strict boolean parser, which only accepts true, false, 1 and 0, and stops every command at startup for anything else (here "${value}"). Xcode Cloud sets CI=TRUE and doesn't let you change it (expo/eas-cli#4978; a fix, expo/eas-cli#4983, was open on ${EAS_CI_BOOLEAN.lastVerified}). Nothing is wrong with the project.`,
+          evidence: [
+            logEvidence(log.doc, {
+              start: Math.max(0, index - 1),
+              end: Math.min(log.doc.lines.length - 1, index + 3),
+            }),
+          ],
+          nextSteps: [
+            "Set CI to a value EAS CLI accepts for the eas command only, for example `CI=1 npx eas-cli build …` (in an Xcode Cloud ci_scripts file, prefix the eas command the same way).",
+            "Update eas-cli once a release includes expo/eas-cli#4983.",
+          ],
+          verification: "`CI=1 npx eas-cli whoami` runs without the error.",
+        }),
+      );
+    }
+    return out;
+  },
+};
+
 export const expoLogRules: Rule[] = [
+  imageCacheRace,
+  easCiNotBoolean,
   configEvaluationFailed,
   configPluginNotResolved,
   configPluginsModuleMissing,
