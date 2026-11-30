@@ -1,0 +1,9 @@
+{
+  "name": "repro",
+  "version": "1.0.0",
+  "dependencies": {
+    "expo": "~57.0.33",
+    "expo-sqlite": "~57.0.5",
+    "react-native": "0.86.3"
+  }
+}

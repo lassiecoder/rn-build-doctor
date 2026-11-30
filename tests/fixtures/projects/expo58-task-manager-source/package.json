@@ -1,0 +1,16 @@
+{
+  "name": "repro",
+  "version": "1.0.0",
+  "dependencies": {
+    "expo": "~58.0.13",
+    "expo-task-manager": "~58.0.14",
+    "react-native": "0.88.1"
+  },
+  "expo": {
+    "autolinking": {
+      "buildFromSource": [
+        "expo-task-manager"
+      ]
+    }
+  }
+}

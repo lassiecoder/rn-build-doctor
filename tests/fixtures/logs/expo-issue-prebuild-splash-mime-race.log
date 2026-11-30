@@ -1,0 +1,4 @@
+Error: [android.dangerous]: withAndroidDangerousBaseMod: Could not find MIME for Buffer <null>
+    at Jimp.parseBitmap (jimp-compact/dist/jimp.js)
+    ...
+    at compositeImagesAsync (@expo/image-utils/build/Image.js:325)

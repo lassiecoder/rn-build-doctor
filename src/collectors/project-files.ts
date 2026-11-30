@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { compareText } from "../compare.js";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import JSON5 from "json5";
 
@@ -7,7 +8,11 @@ export const MAX_CONFIG_BYTES = 2 * 1024 * 1024;
 
 export type ReadResult =
   | { ok: true; text: string }
-  | { ok: false; reason: "missing" | "too-large" | "unreadable" | "not-a-file"; message: string };
+  | {
+      ok: false;
+      reason: "missing" | "too-large" | "unreadable" | "not-a-file" | "symlink";
+      message: string;
+    };
 
 export function readProjectFile(
   root: string,
@@ -16,6 +21,10 @@ export function readProjectFile(
 ): ReadResult {
   const full = join(root, relPath);
   try {
+    // The file itself is never read through a symlink (docs/privacy.md). Folders on the way may be
+    // links, as package managers such as pnpm link packages into node_modules.
+    if (lstatSync(full).isSymbolicLink())
+      return { ok: false, reason: "symlink", message: `${relPath} is a symbolic link` };
     const stat = statSync(full);
     if (!stat.isFile())
       return { ok: false, reason: "not-a-file", message: `${relPath} is not a file` };
@@ -40,7 +49,7 @@ export type JsonResult<T> =
   | { ok: true; value: T; text: string }
   | {
       ok: false;
-      reason: "missing" | "too-large" | "unreadable" | "not-a-file" | "invalid";
+      reason: "missing" | "too-large" | "unreadable" | "not-a-file" | "symlink" | "invalid";
       message: string;
       line?: number;
       text?: string;
@@ -163,7 +172,7 @@ export function collectSourceFiles(
     } catch {
       return;
     }
-    entries.sort((a, b) => a.name.localeCompare(b.name));
+    entries.sort((a, b) => compareText(a.name, b.name));
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       const full = join(dir, entry.name);

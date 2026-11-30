@@ -1,0 +1,9 @@
+info Writing bundle output to: out.js
+error App.tsx: /Users/dev/ReproducerApp/App.tsx: Static class blocks are not enabled. Please add `@babel/plugin-transform-class-static-block` to your configuration.
+  13 | } from 'react-native-safe-area-context';
+  14 |
+> 15 | class Config {
+     | ^
+  16 |   static value = 0;
+  17 |   static {
+  18 |     Config.value = 2;

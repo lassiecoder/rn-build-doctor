@@ -45,6 +45,13 @@ describe("finding schema", () => {
     expect(f?.ruleId).toBe("internal.rule-error");
   });
 
+  it("sorts the same in every locale (code unit order, not localeCompare)", () => {
+    const out = finalize([draft({ ruleId: "b.rule" }), draft({ ruleId: "a.rule", title: "Z" })]);
+    expect(out.map((f) => f.ruleId)).toEqual(["a.rule", "b.rule"]);
+    const titles = finalize([draft({ title: "b" }), draft({ title: "B" })]).map((f) => f.title);
+    expect(titles).toEqual(["B", "b"]);
+  });
+
   it("deduplicates and sorts by severity then confidence", () => {
     const out = finalize([
       draft({ ruleId: "b.info", severity: "info", evidence: [] }),

@@ -1,0 +1,5 @@
+$ CI=TRUE eas whoami
+    Error: GetEnv.NoBoolean: TRUE is not a boolean.
+    at Object.boolish (node_modules/getenv/index.js:70:15)
+    at node_modules/getenv/index.js:84:27
+    at Object.<anonymous> (node_modules/eas-cli/build/ora.js:19:35)

@@ -35,14 +35,24 @@ const ANSI_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0
 const TIMESTAMP_PREFIX =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s/;
 
+/**
+ * Lines are cut to this length before any pattern runs. Error lines are short; a longer line is
+ * usually a printed bundle or data blob, and cutting it keeps regex work linear in the log size.
+ */
+export const MAX_LINE_CHARS = 64 * 1024;
+
 export function normalizeLine(raw: string): string {
-  let line = raw.replace(ANSI_PATTERN, "");
+  let line = (raw.length > MAX_LINE_CHARS ? raw.slice(0, MAX_LINE_CHARS) : raw).replace(
+    ANSI_PATTERN,
+    "",
+  );
   // Progress bars rewrite the line with carriage returns; the terminal shows the last segment.
   if (line.includes("\r")) {
     const segments = line.split("\r").filter((s) => s.length > 0);
     line = segments.length ? segments[segments.length - 1]! : "";
   }
-  return line.replace(TIMESTAMP_PREFIX, "").replace(/\s+$/, "");
+  // trimEnd, not /\s+$/: the regex backtracks quadratically over long runs of inner whitespace.
+  return line.replace(TIMESTAMP_PREFIX, "").trimEnd();
 }
 
 function detectEncoding(head: Buffer): { encoding: LogEncoding; bomBytes: number } {
@@ -87,11 +97,14 @@ function looksBinary(text: string): boolean {
   const sample = text.slice(0, 8192);
   if (sample.length === 0) return false;
   let control = 0;
+  let invalid = 0;
   for (let i = 0; i < sample.length; i++) {
     const code = sample.charCodeAt(i);
     if (code < 8) control++; // NUL and other low control characters don't appear in text logs
+    if (code === 0xfffd) invalid++; // bytes that aren't valid UTF-8 (or UTF-16) text
   }
-  return control / sample.length > 0.01;
+  // A log in a legacy 8-bit encoding has a few invalid bytes (accented letters); binary data has many.
+  return control / sample.length > 0.01 || invalid / sample.length > 0.1;
 }
 
 function splitLines(text: string): string[] {

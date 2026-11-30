@@ -61,14 +61,24 @@ export const XCODE27_DEVICEHUB = {
 /**
  * Under Xcode 27, the "[CP-User] Build ExpoModulesJSI xcframework" phase fails archives with
  * "error: the following command failed with exit code 0 but produced no further output" although
- * the nested build succeeds. Fixed by expo/expo#50587; checked on 2026-10-25 that the fix's
- * changelog entry is in expo-modules-jsi 58.0.4+ and not in 57.1.1 or 57.1.2.
+ * the nested build succeeds. Xcode 27 turns a compiler warning on a successful SwiftCompile task
+ * into that error line; expo/expo#50587 removed the warning that caused it (changelog entry in
+ * expo-modules-jsi 58.0.4+, not in 57.1.1 or 57.1.2; checked 2026-10-25). It came back with
+ * expo-modules-jsi 58.0.23 and Xcode 27.1 (expo/expo#54187, closed for a missing reproduction).
+ * Checked on 2026-11-30: apple/scripts/build-xcframework.sh is identical in 58.0.23 and 58.0.24,
+ * and the 58.0.24 changelog has no fix for it.
  */
 export const EXPO_JSI_XCODE27_ARCHIVE = {
-  sources: ["https://github.com/expo/expo/issues/50482", "https://github.com/expo/expo/pull/50587"],
-  lastVerified: "2026-10-25",
+  sources: [
+    "https://github.com/expo/expo/issues/50482",
+    "https://github.com/expo/expo/pull/50587",
+    "https://github.com/expo/expo/issues/54187",
+  ],
+  lastVerified: "2026-11-30",
   fixedIn: "58.0.4",
   notFixedThrough57: "57.1.2",
+  regressedIn: "58.0.23",
+  regressionCheckedThrough: "58.0.24",
 };
 
 /**
@@ -110,6 +120,100 @@ export const EXPO_SDK_MIN_XCODE = {
   lastVerified: "2026-10-25",
   table: { 56: "26.4", 57: "26.4", 58: "26.4" } as Record<number, string>,
 };
+
+/**
+ * EAS CLI names the iOS scheme and target of a managed project with the `sanitizedName` of the
+ * @expo/config-plugins it bundles (55.0.7, checked in eas-cli 27.10.0 by the reporters), which drops
+ * every character outside [A-Za-z0-9] (`name.replace(/[\W_]+/g, "")`, read in the published
+ * 55.0.7 build on 2026-11-30). Since @expo/config-plugins 58.0.x (expo/expo#49143), prebuild keeps
+ * the base letter instead (`ó` → `o`, `ı` → `i`). An SDK 58 app whose name has such a letter fails
+ * with "Could not find target 'X' in project.pbxproj" or fastlane's "scheme 'X' does not exist".
+ * expo/eas-cli#4802 (open on 2026-11-30) fixes it; the workaround confirmed in expo/eas-cli#4715 is
+ * an ASCII `name` with the accented one as the displayed name.
+ */
+export const EAS_SANITIZED_TARGET_NAME = {
+  sources: [
+    "https://github.com/expo/eas-cli/issues/4715",
+    "https://github.com/expo/eas-cli/issues/4921",
+    "https://github.com/expo/eas-cli/pull/4802",
+    "https://github.com/expo/expo/pull/49143",
+  ],
+  lastVerified: "2026-11-30",
+  easCliBundledConfigPlugins: "55.0.7",
+  changedInExpoSdk: 58,
+};
+
+/** EAS CLI's (config-plugins 55.0.7) target name for an app name. */
+export function easCliSanitizedName(name: string): string {
+  return (
+    name
+      .replace(/[\W_]+/g, "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "") || "app"
+  );
+}
+
+/**
+ * Two config plugins (expo-sharing's share extension and expo-widgets) each add a group-relative
+ * Info.plist with the `xcode` package, which reuses the first file reference with the same path, so
+ * both groups list one reference and Xcode 27 refuses the project: "The reference "Info.plist" is a
+ * member of more than one group, which is not allowed." (expo/expo#52987). The expo-widgets fix
+ * (expo/expo#53206) was merged into a feature branch; checked on 2026-11-30 that the published
+ * expo-widgets 58.0.30 still has the old addPbxGroup.
+ */
+export const XCODE27_SHARED_GROUP_REFERENCE = {
+  sources: ["https://github.com/expo/expo/issues/52987", "https://github.com/expo/expo/pull/53206"],
+  lastVerified: "2026-11-30",
+  checkedExpoWidgets: "58.0.30",
+};
+
+/**
+ * Compile errors inside a dependency whose cause and fix are known from the issue tracker. Each
+ * entry was checked against the published package on the date given.
+ */
+export const KNOWN_IOS_DEPENDENCY_ERRORS: {
+  pkg: string;
+  message: RegExp;
+  explanation: string;
+  steps: string[];
+  sources: string[];
+  lastVerified: string;
+}[] = [
+  {
+    // expo/expo#53666: the guard checks the Swift compiler (6.4 in both Xcode 27.0 and 27.1), but
+    // axisBehavior is only in the iOS 27.1 SDK. Fixed on main by expo/expo#53668 (merged
+    // 2026-11-17); checked on 2026-11-30 that expo-dev-launcher 58.1.0 (latest) still has
+    // `compiler(>=6.4)`.
+    pkg: "expo-dev-launcher",
+    message: /cannot find 'axisBehavior' in scope/,
+    explanation:
+      "expo-dev-launcher calls axisBehavior, an API of the iOS 27.1 SDK, behind a check for the Swift 6.4 compiler. Xcode 27.0 has Swift 6.4 but only the iOS 27.0 SDK, so the check passes and the call doesn't compile (expo/expo#53666). The fix (expo/expo#53668) is merged on main; expo-dev-launcher 58.1.0 doesn't have it yet.",
+    steps: [
+      "Build with Xcode 27.1 or later, whose iOS 27.1 SDK has axisBehavior (on EAS, pick an Xcode 27.1 image).",
+      "Or update expo-dev-launcher (through `npx expo install expo-dev-client`) once a release includes expo/expo#53668.",
+    ],
+    sources: [
+      "https://github.com/expo/expo/issues/53666",
+      "https://github.com/expo/expo/pull/53668",
+    ],
+    lastVerified: "2026-11-30",
+  },
+  {
+    // expo/expo#53481: the vendored sqlite3.h is copied in by `pod install`; a build before it
+    // compiles ExpoSQLite against the SDK's sqlite3.h, and the shared Clang module cache keeps it.
+    pkg: "expo-sqlite",
+    message: /cannot find 'exsqlite3_\w+' in scope/,
+    explanation:
+      "expo-sqlite's vendored sqlite3.h (which declares the exsqlite3_* functions) is copied into place by `pod install`. A build that ran before `pod install`, for example right after `npm ci`, compiled ExpoSQLite against the iOS SDK's own sqlite3.h, and Xcode's shared module cache keeps that result, so later builds keep failing even after `pod install` (expo/expo#53481). Deleting the project's DerivedData folder doesn't clear the shared module cache.",
+    steps: [
+      "Run `cd ios && pod install` (Expo: `npx pod-install`).",
+      "Delete Xcode's shared module cache: `rm -rf ~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex`, then build again.",
+      "In CI, run `pod install` before the first Xcode build.",
+    ],
+    sources: ["https://github.com/expo/expo/issues/53481"],
+    lastVerified: "2026-11-30",
+  },
+];
 
 /**
  * With Xcode 27.2 (macOS 27.2), AppleScript's `id of app "Simulator"` returns com.apple.dt.Xcode, so

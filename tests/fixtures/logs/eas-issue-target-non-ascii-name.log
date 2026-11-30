@@ -1,0 +1,2 @@
+[CONFIGURE_XCODE_PROJECT] Assigning provisioning profile '*[expo] com.example.fotografos AppStore 2026-11-01T00:00:00.000Z' (Apple Team ID: ABCDE12345) to target 'FottoFotgrafos'
+[CONFIGURE_XCODE_PROJECT] Could not find target 'FottoFotgrafos' in project.pbxproj

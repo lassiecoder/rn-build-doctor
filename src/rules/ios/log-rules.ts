@@ -1,3 +1,4 @@
+import { lineNumber } from "../../collectors/build-logs.js";
 import { readdirSync, type Dirent } from "node:fs";
 import { join, posix } from "node:path";
 import semver from "semver";
@@ -15,8 +16,12 @@ import {
   EXPO_AUTOLINKING_FRAMEWORK_HEADERS,
   EXPO_JSI_XCODE27_ARCHIVE,
   EXPO_SDK_MIN_XCODE,
+  EAS_SANITIZED_TARGET_NAME,
   EXPO_SWIFT_PACK_SYMBOLS,
   IOS27_UISCENE,
+  KNOWN_IOS_DEPENDENCY_ERRORS,
+  XCODE27_SHARED_GROUP_REFERENCE,
+  easCliSanitizedName,
   RN_NAMESPACED_HEADERS,
   XCODE27_DEVICEHUB,
   XCODE272_SIMULATOR_ID,
@@ -333,9 +338,12 @@ export const nativeCompileError: Rule = {
       RN_NAMESPACED_HEADERS.source,
       ...EXPO_AUTOLINKING_FRAMEWORK_HEADERS.sources,
       ...EXPO_SDK_MIN_XCODE.sources,
+      ...KNOWN_IOS_DEPENDENCY_ERRORS.flatMap((k) => k.sources),
     ],
-    lastVerified: EXPO_SDK_MIN_XCODE.lastVerified,
+    lastVerified: "2026-11-30",
     fixtures: [
+      "logs/expo-issue-dev-launcher-axis-behavior.log",
+      "logs/expo-issue-sqlite-stale-module-cache.log",
       "logs/ios-header-not-found.log",
       "logs/real-rn087-ios-unnamespaced-header.log",
       "logs/real-xcode26-pod-swift-compile-error.log",
@@ -388,6 +396,36 @@ export const nativeCompileError: Rule = {
           );
           continue;
         }
+      }
+
+      // Dependency errors whose cause and workaround are known from the issue tracker.
+      const known = KNOWN_IOS_DEPENDENCY_ERRORS.find(
+        (k) => k.pkg === dependency && k.message.test(first.message),
+      );
+      if (known) {
+        const version = ctx.project?.installedVersion(known.pkg);
+        out.push(
+          finding(this.meta, {
+            title: `Known ${known.pkg} build error: ${firstMessage}`,
+            severity: "error",
+            confidence: "high",
+            explanation: `Xcode stopped in ${first.file ?? known.pkg}, which belongs to ${known.pkg}${version ? ` (installed ${version})` : ""}: ${sentence(firstMessage)} ${known.explanation}`,
+            evidence: [
+              ...errors
+                .slice(0, 3)
+                .map((e) =>
+                  logEvidence(log.doc, e, e.file ? `${e.file}:${e.position}` : undefined),
+                ),
+              ...(version
+                ? [{ source: "project" as const, detail: `${known.pkg}: installed ${version}` }]
+                : []),
+            ],
+            references: [...this.meta.references.slice(0, 2), ...known.sources],
+            nextSteps: known.steps,
+            verification: "The Xcode build compiles the affected file.",
+          }),
+        );
+        continue;
       }
 
       // Expo autolinking bugs that broke React headers for pods built as frameworks.
@@ -579,7 +617,7 @@ function namespacedHeaderFinding(
     evidence.push({
       source: "log",
       file: log.doc.path,
-      line: headersFrameworkIndex + 1,
+      line: lineNumber(log.doc, headersFrameworkIndex),
       detail:
         "The build uses ReactNativeHeaders (React Native 0.87+ header-only XCFramework); the project wasn't available to confirm the version",
     });
@@ -982,19 +1020,24 @@ export const cocoapodsInvalidSpec: Rule = {
         const [, pod, path] = noPodspec.match;
         const evidence: Evidence[] = [logEvidence(log.doc, span(noPodspec.index))];
         let contents: string[] | undefined;
+        let checked = false;
         if (ctx.project && path) {
           // Podfile paths are relative to ios/.
           const dir = posix.normalize(posix.join("ios", path.replace(/\\/g, "/")));
-          contents = listPodspecs(ctx.project.root, dir);
-          evidence.push({
-            source: "project",
-            detail:
-              contents === undefined
-                ? `${dir} doesn't exist`
-                : contents.length
-                  ? `Podspecs in ${dir}: ${contents.join(", ")}`
-                  : `${dir} exists but contains no .podspec file`,
-          });
+          // Only folders inside the project are listed; the path comes from the log.
+          const inside = !posix.isAbsolute(path) && !dir.startsWith("../") && dir !== "..";
+          contents = inside ? listPodspecs(ctx.project.root, dir) : undefined;
+          checked = inside;
+          if (inside)
+            evidence.push({
+              source: "project",
+              detail:
+                contents === undefined
+                  ? `${dir} doesn't exist`
+                  : contents.length
+                    ? `Podspecs in ${dir}: ${contents.join(", ")}`
+                    : `${dir} exists but contains no .podspec file`,
+            });
         }
         const pkg = path ? packageFromPath(`/${path.replace(/^(\.\.\/)+/, "")}/`) : undefined;
         out.push(
@@ -1004,7 +1047,7 @@ export const cocoapodsInvalidSpec: Rule = {
             confidence: "high",
             explanation:
               `The Podfile asks for the pod ${pod}${path ? ` from ${path}` : ""}, and CocoaPods found no ${pod}.podspec there. ` +
-              (contents === undefined && path && ctx.project
+              (contents === undefined && checked
                 ? `The folder doesn't exist, so ${pkg ? `the package ${pkg}` : "the package"} probably isn't installed.`
                 : contents?.length
                   ? `The folder has ${contents.join(", ")} instead, so the Podfile (or the autolinking or config plugin that wrote it) uses a pod name the installed version no longer ships.`
@@ -1278,13 +1321,17 @@ export const xcode27PhantomCommandFailure: Rule = {
       "Xcode output 'error: the following command failed with exit code 0 but produced no further output'.",
     evidence:
       "The error line, the script phase or package named nearby, and with the project, the installed expo-modules-jsi version.",
-    versionScope: `Xcode 27; expo-modules-jsi before ${EXPO_JSI_XCODE27_ARCHIVE.fixedIn}`,
+    versionScope: `Xcode 27; expo-modules-jsi before ${EXPO_JSI_XCODE27_ARCHIVE.fixedIn}, and again from ${EXPO_JSI_XCODE27_ARCHIVE.regressedIn} (Xcode 27.1, checked through ${EXPO_JSI_XCODE27_ARCHIVE.regressionCheckedThrough})`,
     references: EXPO_JSI_XCODE27_ARCHIVE.sources,
     lastVerified: EXPO_JSI_XCODE27_ARCHIVE.lastVerified,
-    fixtures: ["logs/expo-issue-xcode27-jsi-exit-code-0.log"],
+    fixtures: [
+      "logs/expo-issue-xcode27-jsi-exit-code-0.log",
+      "logs/expo-issue-xcode271-jsi-exit-code-0-regression.log",
+    ],
   },
   run(ctx) {
     const out: DraftFinding[] = [];
+    const facts = EXPO_JSI_XCODE27_ARCHIVE;
     for (const log of ctx.logs) {
       const hit = firstMatch(
         log,
@@ -1296,15 +1343,24 @@ export const xcode27PhantomCommandFailure: Rule = {
       // Real compiler errors elsewhere in the log come first; this line may only be a side effect.
       const otherErrors = log.xcode.errors.filter((e) => e.file).length;
       const installed = ctx.project?.installedVersion("expo-modules-jsi");
-      const fixed =
-        installed && semver.valid(installed)
-          ? semver.gte(installed, EXPO_JSI_XCODE27_ARCHIVE.fixedIn)
-          : undefined;
+      const version = installed && semver.valid(installed) ? installed : undefined;
+      // "old": before the first fix; "fixed": has it and predates the reported regression;
+      // "regressed": a version the regression was reported for (or later, while no fix is known).
+      const state = !version
+        ? undefined
+        : semver.major(version) < 58
+          ? "sdk57"
+          : semver.lt(version, facts.fixedIn)
+            ? "old"
+            : semver.lt(version, facts.regressedIn)
+              ? "fixed"
+              : "regressed";
       const evidence: Evidence[] = [
         logEvidence(log.doc, { start: Math.max(0, hit.index - 1), end: hit.index }),
       ];
       if (installed)
         evidence.push({ source: "project", detail: `expo-modules-jsi: installed ${installed}` });
+      const history = `expo/expo#50587 removed the warning that caused it in ${facts.fixedIn}, but it was reported again with ${facts.regressedIn} and Xcode 27.1 (expo/expo#54187), and no later release up to ${facts.regressionCheckedThrough} changes the phase.`;
       out.push(
         finding(this.meta, {
           title: jsi
@@ -1313,18 +1369,41 @@ export const xcode27PhantomCommandFailure: Rule = {
           severity: "error",
           confidence: otherErrors ? "low" : jsi ? "high" : "medium",
           explanation:
-            '"failed with exit code 0" means the command succeeded: Xcode 27 prints this error line for a successful compile job inside a nested `xcodebuild -quiet` run, and a script that treats any `error:` line as a failure then fails the build.' +
+            '"failed with exit code 0" means the command succeeded: Xcode 27 can turn a compiler warning on a successful compile job inside a nested `xcodebuild -quiet` run into this error line (expo/expo#50587), and the outer build then counts the phase as failed.' +
             (jsi
-              ? ` In this build it's the "[CP-User] Build ExpoModulesJSI xcframework" phase of expo-modules-jsi, fixed in ${EXPO_JSI_XCODE27_ARCHIVE.fixedIn} (expo/expo#50587).${fixed === true ? ` The installed ${installed} already has that fix, so look for another script phase that runs xcodebuild.` : ""}`
-              : " Find the script phase that runs a nested xcodebuild; that script needs to ignore this line.") +
+              ? ` In this build it's the "[CP-User] Build ExpoModulesJSI xcframework" phase of expo-modules-jsi. ${history}` +
+                (state === "regressed"
+                  ? ` The installed ${installed} is one of the affected versions, so updating within SDK 58 doesn't help yet.`
+                  : state === "fixed"
+                    ? ` The installed ${installed} has the first fix, so a different warning in that nested build is producing the line now.`
+                    : "")
+              : " Find the script phase that runs a nested xcodebuild; that script needs to ignore this line, or the warning behind it has to go.") +
             (otherErrors
               ? ` The log also has ${otherErrors} compiler error${otherErrors === 1 ? "" : "s"} with a file and line; fix ${otherErrors === 1 ? "that" : "those"} first, since they're real failures, while this line comes from a command that succeeded.`
               : ""),
           evidence,
           nextSteps: jsi
             ? [
-                `Update expo-modules-jsi to ${EXPO_JSI_XCODE27_ARCHIVE.fixedIn} or later: update expo to the latest SDK 58 patch, then \`npx expo install --fix\`.`,
-                `On SDK 57 the fix isn't released (checked through expo-modules-jsi ${EXPO_JSI_XCODE27_ARCHIVE.notFixedThrough57}): upgrade to SDK 58, or archive with Xcode 26.`,
+                ...(state === "old" || state === undefined
+                  ? [
+                      `${state === undefined ? "If expo-modules-jsi is older than " + facts.fixedIn + ", update" : "Update"} it to ${facts.fixedIn} or later: update expo to the latest SDK 58 patch, then \`npx expo install --fix\`.`,
+                    ]
+                  : []),
+                ...(state === "sdk57" || state === undefined
+                  ? [
+                      `On SDK 57 the fix isn't released (checked through expo-modules-jsi ${facts.notFixedThrough57}): upgrade to SDK 58, or archive with Xcode 26.`,
+                    ]
+                  : []),
+                ...(state === "regressed" || state === "fixed" || state === undefined
+                  ? [
+                      `${state === undefined ? `With expo-modules-jsi ${facts.regressedIn} or later, archive` : "Archive"} with Xcode 26 (on EAS, an Xcode 26 image in eas.json \`ios.image\`) until a fixed release is out, and follow expo/expo#54187.`,
+                    ]
+                  : []),
+                ...(state === undefined
+                  ? [
+                      "Run this tool with --cwd pointing at the project so it can check the installed expo-modules-jsi version.",
+                    ]
+                  : []),
               ]
             : [
                 "Find the script phase whose nested xcodebuild printed the line (the build log shows the phase name just above it), and update the package that owns it.",
@@ -1621,25 +1700,33 @@ export const uisceneLifecycleRequired: Rule = {
 
 /** A script phase sourcing NODE_BINARY that no longer exists: `…Script-X.sh: line 9: /…/bin/node: No such file or directory`. */
 const MISSING_NODE = /^(.+?\.sh): line \d+: (\/\S*\/(?:bin\/)?node): No such file or directory\s*$/;
+/** The node file exists but the script phase can't run it (expo/eas-cli#4872). */
+const UNRUNNABLE_NODE =
+  /^(.+?\.sh): line \d+: (\/\S*\/(?:bin\/)?node): cannot execute binary file\b/;
 
 export const staleNodeBinary: Rule = {
   meta: {
     id: "ios.stale-node-binary",
-    title: "An Xcode script phase runs a node that no longer exists",
+    title: "An Xcode script phase can't run node",
     platforms: ["ios"],
     scope: "log",
     trigger:
-      "An Xcode script phase line '<Script-….sh>: line N: <absolute path>/node: No such file or directory'.",
+      "An Xcode script phase line '<Script-….sh>: line N: <absolute path>/node: No such file or directory' or '…/node: cannot execute binary file'.",
     evidence:
-      "The script error lines with the missing node path, the script phases that failed, and with the project, the NODE_BINARY line in ios/.xcode.env.local.",
+      "The script error lines with the node path, whether the build still reported success, and with the project, the NODE_BINARY line in ios/.xcode.env.local.",
     versionScope: "React Native 0.69+ (.xcode.env / .xcode.env.local NODE_BINARY)",
     references: [
       "https://github.com/react/react-native/issues/59538",
       "https://github.com/react/react-native/issues/51466",
       "https://github.com/react/react-native/blob/main/packages/react-native/scripts/xcode/with-environment.sh",
+      "https://github.com/expo/eas-cli/issues/4872",
     ],
-    lastVerified: "2026-11-05",
-    fixtures: ["logs/rn-issue-xcode-env-local-stale-node.log", "projects/rn088-stale-xcode-env"],
+    lastVerified: "2026-11-30",
+    fixtures: [
+      "logs/rn-issue-xcode-env-local-stale-node.log",
+      "projects/rn088-stale-xcode-env",
+      "logs/eas-issue-node-cannot-execute.log",
+    ],
   },
   run(ctx) {
     const out: DraftFinding[] = [];
@@ -1647,7 +1734,11 @@ export const staleNodeBinary: Rule = {
       const hits = log.doc.lines
         .map((l, index) => ({ index, match: MISSING_NODE.exec(l.trim()) }))
         .filter((h): h is { index: number; match: RegExpExecArray } => h.match !== null);
-      if (!hits.length) continue;
+      if (!hits.length) {
+        const unrunnable = unrunnableNodeFinding(this.meta, ctx, log);
+        if (unrunnable) out.push(unrunnable);
+        continue;
+      }
       const node = hits[0]!.match[2]!;
       const local = ctx.project
         ? readProjectFile(ctx.project.root, "ios/.xcode.env.local")
@@ -1687,6 +1778,74 @@ export const staleNodeBinary: Rule = {
     return out;
   },
 };
+
+/** `…/node: cannot execute binary file` in a script phase: the file is there but won't run. */
+function unrunnableNodeFinding(
+  meta: RuleMeta,
+  ctx: RuleContext,
+  log: ParsedLog,
+): DraftFinding | undefined {
+  const hits = log.doc.lines
+    .map((l, index) => ({ index, match: UNRUNNABLE_NODE.exec(l.trim()) }))
+    .filter((h): h is { index: number; match: RegExpExecArray } => h.match !== null);
+  if (!hits.length) return undefined;
+  const node = hits[0]!.match[2]!;
+  // The bundle phase doesn't stop the build when node fails, so the archive can still "succeed".
+  const succeeded = log.doc.lines.findIndex((l) => /\*\* (?:ARCHIVE|BUILD) SUCCEEDED \*\*/.test(l));
+  const eas = node.startsWith("/Users/expo/");
+  const evidence: Evidence[] = [
+    logEvidence(log.doc, {
+      start: hits[0]!.index,
+      end: Math.min(log.doc.lines.length - 1, hits[0]!.index + 2),
+    }),
+  ];
+  if (succeeded >= 0)
+    evidence.push(
+      logEvidence(
+        log.doc,
+        { start: succeeded, end: succeeded },
+        "The build reported success after the node failures",
+      ),
+    );
+  if (ctx.project) {
+    const local = readProjectFile(ctx.project.root, "ios/.xcode.env.local");
+    const pinned = local.ok ? findLine(local.text, /^\s*export\s+NODE_BINARY=/) : undefined;
+    if (pinned)
+      evidence.push({
+        source: "project",
+        file: "ios/.xcode.env.local",
+        line: pinned.line,
+        excerpt: pinned.excerpt,
+      });
+  }
+  return finding(meta, {
+    title: `Xcode script phases couldn't run ${node} ("cannot execute binary file")`,
+    severity: "error",
+    confidence: "medium",
+    explanation:
+      `${hits.length} script phase command${hits.length === 1 ? "" : "s"} failed to start node at ${node}: the file exists, but the shell in Xcode's script phase couldn't execute it. Usual reasons are a binary for another CPU architecture (an x86_64 node on Apple silicon without Rosetta, or the reverse) or a file that isn't a complete executable. ` +
+      (eas
+        ? "On EAS Build the same node can work before Xcode starts and fail only inside Xcode's script phases, with an intact arm64 binary; the cause isn't known yet (expo/eas-cli#4872). "
+        : "") +
+      "React Native's 'Bundle React Native code and images' phase doesn't stop the build when node fails, so the build can finish without main.jsbundle and the app then crashes at launch (RCTFatal from handleBundleLoadingError)." +
+      (succeeded >= 0
+        ? " This log shows exactly that: the build reported success afterwards."
+        : ""),
+    evidence,
+    nextSteps: [
+      `Check the binary: \`file ${node}\` should report your Mac's architecture (arm64 on Apple silicon), and \`${node} --version\` should run.`,
+      eas
+        ? 'Workaround reported in expo/eas-cli#4872: in an eas-build-post-install hook, copy node to another folder (for example `cp "$(command -v node)" ~/node-copy/node`) and append `export NODE_BINARY=$HOME/node-copy/node` to ios/.xcode.env.local.'
+        : "Point NODE_BINARY in ios/.xcode.env.local at a node that runs on this machine (`command -v node` in a terminal where `node --version` works), then build again.",
+      "Before shipping, check that the .app or .ipa contains main.jsbundle (`unzip -l app.ipa | grep main.jsbundle`); a build that skipped bundling installs but crashes at launch.",
+    ],
+    verification:
+      "The bundle phase runs node without errors and the built app contains main.jsbundle.",
+    limitations: [
+      "The log shows that node couldn't be executed, not why; the architecture check above narrows it down.",
+    ],
+  });
+}
 
 export const swiftCompilerCrash: Rule = {
   meta: {
@@ -1776,7 +1935,152 @@ export const swiftCompilerCrash: Rule = {
   },
 };
 
+const MISSING_TARGET = /Could not find target '([^']+)' in project\.pbxproj/;
+const MISSING_SCHEME = /scheme '([^']+)' does not exist, make sure it's marked as shared/;
+
+export const easTargetNameMismatch: Rule = {
+  meta: {
+    id: "ios.scheme-or-target-not-found",
+    title: "The iOS build looked for a scheme or target the Xcode project doesn't have",
+    platforms: ["ios", "expo"],
+    scope: "log",
+    trigger:
+      "EAS Build or fastlane output \"Could not find target 'X' in project.pbxproj\" or \"scheme 'X' does not exist, make sure it's marked as shared\".",
+    evidence:
+      "The error line with the scheme or target name, and with the project, the app name from app.json and the name EAS CLI's bundled sanitizer derives from it.",
+    versionScope: `Xcode projects built by EAS Build or fastlane; non-ASCII app names in Expo SDK ${EAS_SANITIZED_TARGET_NAME.changedInExpoSdk}+ managed projects`,
+    references: [...EAS_SANITIZED_TARGET_NAME.sources, "https://docs.expo.dev/eas/json/#scheme"],
+    lastVerified: EAS_SANITIZED_TARGET_NAME.lastVerified,
+    fixtures: [
+      "logs/eas-issue-scheme-non-ascii-name.log",
+      "logs/eas-issue-target-non-ascii-name.log",
+    ],
+  },
+  run(ctx) {
+    const out: DraftFinding[] = [];
+    for (const log of ctx.logs) {
+      const hit = firstMatch(log, MISSING_TARGET) ?? firstMatch(log, MISSING_SCHEME);
+      if (!hit) continue;
+      const kind = MISSING_TARGET.test(log.doc.lines[hit.index]!) ? "target" : "scheme";
+      const wanted = hit.match[1]!;
+      const project = ctx.project;
+      const name = project?.appConfig.expo?.["name"];
+      const appName = typeof name === "string" ? name : undefined;
+      const nonAscii = appName !== undefined && /\P{ASCII}/u.test(appName);
+      const easName = appName ? easCliSanitizedName(appName) : undefined;
+      // The name in the log is what EAS CLI's old sanitizer makes of a name with accented letters.
+      const confirmed = nonAscii && easName === wanted;
+      // Without the project, a name that lost letters can't be told apart from a renamed scheme.
+      const managed = project ? project.kind === "expo" && !project.hasIos : undefined;
+      const evidence: Evidence[] = [
+        logEvidence(log.doc, { start: Math.max(0, hit.index - 1), end: hit.index }),
+      ];
+      if (appName)
+        evidence.push({
+          source: "project",
+          file: "app.json",
+          detail: `name: "${appName}"; EAS CLI's bundled @expo/config-plugins ${EAS_SANITIZED_TARGET_NAME.easCliBundledConfigPlugins} turns it into '${easName}'`,
+        });
+      const sanitizerStory = `EAS CLI computes the ${kind} name of a managed project with the @expo/config-plugins it bundles (${EAS_SANITIZED_TARGET_NAME.easCliBundledConfigPlugins}), which drops every character outside A-Z, a-z and 0-9, while \`expo prebuild\` in SDK ${EAS_SANITIZED_TARGET_NAME.changedInExpoSdk}+ keeps the base letter (ó becomes o), so the two disagree for app names with accented or non-Latin letters (expo/eas-cli#4715, #4921).`;
+      out.push(
+        finding(this.meta, {
+          title: confirmed
+            ? `EAS CLI looks for ${kind} '${wanted}', but prebuild names it differently: the app name "${appName}" has non-ASCII letters`
+            : `The build looked for ${kind} '${wanted}', which the Xcode project doesn't have`,
+          severity: "error",
+          confidence: confirmed ? "high" : "medium",
+          explanation: confirmed
+            ? `${sanitizerStory} Here the app name is "${appName}", EAS CLI expects '${wanted}', and prebuild generated the ${kind} under another name. A fix (expo/eas-cli#4802) was open on ${EAS_SANITIZED_TARGET_NAME.lastVerified}.`
+            : `The Xcode project has no ${kind} named '${wanted}'. ` +
+              (managed === false
+                ? `For a project with its own ios/ folder, the ${kind} was renamed, or (for a scheme) it isn't shared, so tools outside Xcode can't see it.`
+                : `In a managed Expo project this happens when the app name has accented or non-Latin letters: ${sanitizerStory}` +
+                  (managed === undefined
+                    ? ` In a project with its own ios/ folder, the ${kind} was renamed or isn't shared. Run this tool with --cwd so it can check the app name.`
+                    : "")),
+          evidence,
+          nextSteps: [
+            ...(managed === false
+              ? []
+              : [
+                  `Workaround from expo/eas-cli#4715: set an ASCII \`name\` in the app config (for example the same name with accents removed), and keep the accented name only as the displayed name: \`ios.infoPlist.CFBundleDisplayName\`, and Android's app_name with a config plugin (withStringsXml). Changing \`name\` changes the fingerprint, so older builds won't receive later OTA updates on the new runtime.`,
+                  "Watch expo/eas-cli#4802; once an eas-cli release includes it, update eas-cli and remove the workaround.",
+                ]),
+            ...(managed === true
+              ? []
+              : [
+                  `For a project with an ios/ folder: in Xcode, Product > Scheme > Manage Schemes, check that '${wanted}' exists and "Shared" is ticked, and commit ios/*.xcodeproj/xcshareddata. With EAS, set the scheme in eas.json (\`ios.scheme\` in the build profile).`,
+                ]),
+          ],
+          verification: `The build finds the ${kind} and gets past "Configure Xcode project" / "Run fastlane".`,
+        }),
+      );
+    }
+    return out;
+  },
+};
+
+const SHARED_GROUP_REFERENCE =
+  /The reference "([^"]+)" is a member of more than one group, which is not allowed/;
+
+export const xcodeprojSharedGroupReference: Rule = {
+  meta: {
+    id: "ios.xcodeproj-shared-file-reference",
+    title: "Xcode refuses a project where one file reference is in two groups",
+    platforms: ["ios", "expo"],
+    scope: "log",
+    trigger:
+      "Xcode's 'The reference \"X\" is a member of more than one group, which is not allowed.' when opening or building the project.",
+    evidence:
+      "The Xcode error with the file name, and with the project, whether both expo-sharing and expo-widgets are configured as plugins.",
+    versionScope: "Xcode 27+; Expo projects whose config plugins add extension targets",
+    references: XCODE27_SHARED_GROUP_REFERENCE.sources,
+    lastVerified: XCODE27_SHARED_GROUP_REFERENCE.lastVerified,
+    fixtures: ["logs/expo-issue-xcode27-group-member-of-more-than-one.log"],
+  },
+  run(ctx) {
+    const out: DraftFinding[] = [];
+    for (const log of ctx.logs) {
+      const hit = firstMatch(log, SHARED_GROUP_REFERENCE);
+      if (!hit) continue;
+      const file = hit.match[1]!;
+      const plugins = JSON.stringify(ctx.project?.appConfig.expo?.["plugins"] ?? []);
+      const both = /"expo-sharing"/.test(plugins) && /"expo-widgets"/.test(plugins);
+      const evidence: Evidence[] = [logEvidence(log.doc, { start: hit.index, end: hit.index })];
+      if (both)
+        evidence.push({
+          source: "project",
+          file: "app.json",
+          detail: "plugins include both expo-sharing and expo-widgets",
+        });
+      out.push(
+        finding(this.meta, {
+          title: `Xcode refuses the project: "${file}" is in more than one group`,
+          severity: "error",
+          confidence: both ? "high" : "medium",
+          explanation:
+            `Xcode 27 doesn't open a project.pbxproj in which one file reference belongs to two groups, and this project lists "${file}" in two. Older Xcode versions accepted it, so the same project can build on an older EAS image and fail locally. ` +
+            (both
+              ? `This project uses expo-sharing's share extension and expo-widgets: each plugin adds its own group-relative ${file}, and the xcode package reuses the first file reference with the same path, so both extension groups point at one reference (expo/expo#52987).`
+              : `A known cause is two config plugins that each add an extension target with a group-relative ${file}, such as expo-sharing's share extension and expo-widgets (expo/expo#52987).`),
+          evidence,
+          nextSteps: [
+            `Check for a newer expo-widgets and expo-sharing that give each extension its own file reference (expo/expo#53206; not in expo-widgets ${XCODE27_SHARED_GROUP_REFERENCE.checkedExpoWidgets}, checked ${XCODE27_SHARED_GROUP_REFERENCE.lastVerified}).`,
+            "Until then, build with Xcode 26, or remove one of the two extensions.",
+            "If ios/ is generated, run `npx expo prebuild --clean` after updating, so the project is written from scratch.",
+          ],
+          verification:
+            "`xcodebuild -list -project ios/<App>.xcodeproj` lists the targets without the error.",
+        }),
+      );
+    }
+    return out;
+  },
+};
+
 export const iosLogRules: Rule[] = [
+  easTargetNameMismatch,
+  xcodeprojSharedGroupReference,
   staleNodeBinary,
   swiftCompilerCrash,
   deploymentTargetUnsupported,

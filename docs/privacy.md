@@ -18,7 +18,7 @@ The one optional exception is `scan --expo-doctor`, which runs `npx expo-doctor`
 | Environment                                                                                 | Variable **names**, `JAVA_HOME`/`java -version` (only when an `android/` folder exists; disable with `--no-java-probe`), whether `ANDROID_HOME` exists                                          |
 | Logs                                                                                        | Only the files you pass (or stdin). Logs larger than `--max-log-mb` (default 32) keep their beginning and end                                                                                   |
 
-The tool never reads your home directory, walks the whole repository, or follows symlinks.
+The tool never reads your home directory or walks the whole repository. A file that is itself a symbolic link isn't read (folders on the way may be links, as pnpm and Bun link packages into `node_modules`), and the app-source scan doesn't follow symlinks.
 
 ## Redaction
 

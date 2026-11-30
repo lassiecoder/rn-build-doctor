@@ -1,0 +1,4 @@
+/Users/dev/app/node_modules/expo-sqlite/ios/SQLiteModule.swift:94:11: error: cannot find 'exsqlite3_open' in scope
+/Users/dev/app/node_modules/expo-sqlite/ios/SQLiteModule.swift:102:9: error: cannot find 'exsqlite3_close' in scope
+/Users/dev/app/node_modules/expo-sqlite/ios/SQLiteModule.swift:131:18: error: cannot find 'exsqlite3_prepare_v2' in scope
+** BUILD FAILED **

@@ -1,3 +1,4 @@
+import { lineNumber } from "../../collectors/build-logs.js";
 import { collectSourceFiles, findLine, readProjectFile } from "../../collectors/project-files.js";
 import type { ProjectContext } from "../../detection/project-type.js";
 import { finding, type Rule } from "../../engine/rule.js";
@@ -304,7 +305,7 @@ export const r8RemovedConstructor: Rule = {
           evidence.push({
             source: "log",
             file: log.doc.path,
-            line: fatal.start + r8Line + 1,
+            line: lineNumber(log.doc, fatal.start + r8Line),
             detail: "Stack frame from R8-processed code",
           });
         out.push(

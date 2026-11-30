@@ -1813,4 +1813,199 @@ export const CASES: Case[] = [
     expect: [],
     info: ["common.project-not-detected"],
   },
+
+  // --- 2026-11-30 sweep: issues opened Nov 5-30, 2026 in expo/expo, react/react-native, expo/eas-cli
+
+  // expo/expo#54187: the exit-code-0 false positive is back with expo-modules-jsi 58.0.23 and
+  // Xcode 27.1 (lines quoted in the issue).
+  {
+    name: "Xcode 27.1 exit code 0 regression, without the project",
+    kind: "log",
+    input: "expo-issue-xcode271-jsi-exit-code-0-regression.log",
+    expect: ["ios.xcode27-exit-code-0-failure"],
+    mustMention: ["58.0.23", "expo/expo#54187", "--cwd"],
+  },
+  {
+    name: "Xcode 27.1 exit code 0 regression, with expo-modules-jsi 58.0.23 installed",
+    kind: "log",
+    input: "expo-issue-xcode271-jsi-exit-code-0-regression.log",
+    cwd: "expo58-jsi-regression",
+    expect: ["ios.xcode27-exit-code-0-failure"],
+    mustMention: ["The installed 58.0.23 is one of the affected versions", "Xcode 26"],
+    mustNotMention: ["look for another script phase", "Update it to 58.0.4"],
+  },
+  // expo/eas-cli#4921 and #4715: EAS CLI's bundled sanitizer drops non-ASCII letters.
+  {
+    name: "EAS scheme not found for a non-ASCII app name, without the project",
+    kind: "log",
+    input: "eas-issue-scheme-non-ascii-name.log",
+    expect: ["ios.scheme-or-target-not-found"],
+    forbid: ["common.no-supported-diagnosis"],
+    mustMention: ["accented or non-Latin letters", "--cwd"],
+  },
+  {
+    name: "EAS scheme not found, with the app name in app.json",
+    kind: "log",
+    input: "eas-issue-scheme-non-ascii-name.log",
+    cwd: "expo58-non-ascii-name",
+    expect: ["ios.scheme-or-target-not-found"],
+    mustMention: ["Ladanın Feneri", "'LadannFeneri'", "expo/eas-cli#4802", "CFBundleDisplayName"],
+    mustNotMention: ["Manage Schemes"],
+  },
+  {
+    name: "EAS target not found for an accented app name",
+    kind: "log",
+    input: "eas-issue-target-non-ascii-name.log",
+    expect: ["ios.scheme-or-target-not-found"],
+    mustMention: ["target 'FottoFotgrafos'"],
+  },
+  {
+    name: "near miss: a different fastlane failure",
+    kind: "log",
+    input: "near-miss-fastlane-other-error.log",
+    expect: [],
+    forbid: ["ios.scheme-or-target-not-found"],
+  },
+  // expo/expo#53272: expo-task-manager in buildFromSource without unimodules-app-loader.
+  {
+    name: "Gradle project not found: expo-task-manager source build",
+    kind: "log",
+    input: "expo-issue-task-manager-project-not-found.log",
+    expect: ["android.gradle-project-not-found"],
+    forbid: ["common.no-supported-diagnosis"],
+    mustMention: ["unimodules-app-loader", "expo/expo#53275", "buildFromSource"],
+  },
+  {
+    name: "Gradle project not found, with buildFromSource in package.json",
+    kind: "log",
+    input: "expo-issue-task-manager-project-not-found.log",
+    cwd: "expo58-task-manager-source",
+    expect: ["android.gradle-project-not-found"],
+    mustMention: ["This project's package.json lists it there"],
+  },
+  {
+    name: "near miss: a Gradle task that doesn't exist",
+    kind: "log",
+    input: "near-miss-gradle-task-not-found.log",
+    expect: [],
+    info: ["common.no-supported-diagnosis"],
+    forbid: ["android.gradle-project-not-found"],
+  },
+  // expo/expo#53666: expo-dev-launcher on Xcode 27.0.
+  {
+    name: "known dependency error: expo-dev-launcher axisBehavior on Xcode 27.0",
+    kind: "log",
+    input: "expo-issue-dev-launcher-axis-behavior.log",
+    expect: ["ios.compile-error"],
+    mustMention: ["Known expo-dev-launcher build error", "Xcode 27.1", "expo/expo#53668"],
+  },
+  // expo/expo#53481: ExpoSQLite compiled before pod install, kept by the module cache.
+  {
+    name: "known dependency error: expo-sqlite exsqlite3 symbols",
+    kind: "log",
+    input: "expo-issue-sqlite-stale-module-cache.log",
+    expect: ["ios.compile-error"],
+    mustMention: ["ModuleCache.noindex", "pod install"],
+  },
+  // expo/expo#52987: Xcode 27 refuses a reference that's in two groups.
+  {
+    name: "Xcode 27 refuses a file reference in two groups",
+    kind: "log",
+    input: "expo-issue-xcode27-group-member-of-more-than-one.log",
+    expect: ["ios.xcodeproj-shared-file-reference"],
+    mustMention: ["expo-sharing", "expo-widgets", "58.0.30"],
+  },
+  // expo/expo#53303: the CMake line is quoted in the issue; the lines around it are synthetic, in
+  // AGP's C/C++ prefix format and CMake's full message (cmLocalGenerator.cxx).
+  {
+    name: "precompiled headers break a library with C sources",
+    kind: "log",
+    input: "expo-issue-pch-c-sources.log",
+    expect: ["android.precompiled-header-c-sources"],
+    forbid: ["common.no-supported-diagnosis"],
+    mustMention: ["react-native-enriched-html", "usePrecompiledHeaders"],
+  },
+  {
+    name: "precompiled headers, with the option in app.json",
+    kind: "log",
+    input: "expo-issue-pch-c-sources.log",
+    cwd: "expo58-precompiled-headers",
+    expect: ["android.precompiled-header-c-sources"],
+    mustMention: ["usePrecompiledHeaders: true"],
+  },
+  // expo/expo#53644: intermittent image cache race in prebuild.
+  {
+    name: "prebuild image cache race",
+    kind: "log",
+    input: "expo-issue-prebuild-splash-mime-race.log",
+    expect: ["expo.image-cache-race"],
+    forbid: ["common.no-supported-diagnosis"],
+    mustMention: ["dark", "expo/expo#53182"],
+  },
+  // expo/expo#53966 / #53673: expo-sqlite 57.0.5 ships arm64-v8a only.
+  {
+    name: "UnsatisfiedLinkError for a hyphenated library name",
+    kind: "log",
+    input: "expo-issue-sqlite-abi-unsatisfied-link.log",
+    expect: ["runtime.android-fatal-exception"],
+    mustMention: ["libexpo-sqlite.so", "57.0.7", "for this device's ABI"],
+  },
+  {
+    name: "UnsatisfiedLinkError with expo-sqlite 57.0.5 installed",
+    kind: "log",
+    input: "expo-issue-sqlite-abi-unsatisfied-link.log",
+    cwd: "expo57-sqlite-abi",
+    expect: ["runtime.android-fatal-exception"],
+    mustMention: ["expo-sqlite 57.0.5 ships libexpo-sqlite.so for arm64-v8a only"],
+  },
+  // expo/eas-cli#4872: node exists but can't run in Xcode's script phases; the archive succeeds.
+  {
+    name: "node: cannot execute binary file in Xcode script phases",
+    kind: "log",
+    input: "eas-issue-node-cannot-execute.log",
+    expect: ["ios.stale-node-binary"],
+    mustMention: ["cannot execute binary file", "main.jsbundle", "reported success", "node-copy"],
+    mustNotMention: ["no longer exists"],
+  },
+  // react/react-native#59853 (log from the issue) and @babel/core's missing-plugin message
+  // (synthetic, from missing-plugin-helper.js in @babel/core 7.29).
+  {
+    name: "Babel static blocks not enabled (React Native preset)",
+    kind: "log",
+    input: "rn-issue-babel-static-block.log",
+    expect: ["javascript.babel-plugin-missing"],
+    forbid: ["common.no-supported-diagnosis"],
+    mustMention: ["@babel/plugin-transform-class-static-block", "react/react-native#59853"],
+  },
+  {
+    name: "Babel experimental syntax isn't enabled",
+    kind: "log",
+    input: "metro-babel-experimental-syntax.log",
+    expect: ["javascript.babel-plugin-missing"],
+    forbid: ["javascript.bundle-syntax-error"],
+    mustMention: ["@babel/plugin-proposal-decorators", "store.ts"],
+  },
+  // react/react-native#59981: codegen and Record<string, T>.
+  {
+    name: "codegen rejects Record<string, T>",
+    kind: "log",
+    input: "rn-issue-codegen-record.log",
+    expect: ["javascript.codegen-spec-error"],
+    mustMention: ["NativeSample", "{[key: string]: T}", "0.89.0-rc.3"],
+  },
+  // expo/eas-cli#4978: CI=TRUE crashes eas-cli.
+  {
+    name: "eas-cli crashes on CI=TRUE",
+    kind: "log",
+    input: "eas-issue-ci-not-boolean.log",
+    expect: ["expo.eas-ci-not-boolean"],
+    mustMention: ["CI=TRUE", "CI=1"],
+  },
+  {
+    name: "near miss: getenv rejects another tool's variable",
+    kind: "log",
+    input: "near-miss-getenv-other-variable.log",
+    expect: [],
+    forbid: ["expo.eas-ci-not-boolean"],
+  },
 ];

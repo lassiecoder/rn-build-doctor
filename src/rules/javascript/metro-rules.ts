@@ -1,8 +1,12 @@
 import { builtinModules } from "node:module";
 import { fileExists, readJsonFile, readProjectFile } from "../../collectors/project-files.js";
 import { findPackageDir } from "../../detection/project-type.js";
-import { finding, type Rule } from "../../engine/rule.js";
-import { HERMES_ASYNC_REST_DESTRUCTURING } from "./compat.js";
+import { finding, sentence, type Rule } from "../../engine/rule.js";
+import {
+  BABEL_MISSING_PLUGIN,
+  HERMES_ASYNC_REST_DESTRUCTURING,
+  RN_CODEGEN_PARSER,
+} from "./compat.js";
 import { logEvidence } from "../../parsers/types.js";
 import type { DraftFinding, Evidence } from "../../reports/schema.js";
 
@@ -368,6 +372,9 @@ export const bundleSyntaxError: Rule = {
     for (const log of ctx.logs) {
       for (const event of log.metro.events) {
         if (event.kind !== "syntax-error" || !event.file) continue;
+        // Diagnosed by javascript.babel-plugin-missing.
+        if (EXPERIMENTAL_SYNTAX.test(event.message) || FEATURE_NOT_ENABLED.test(event.message))
+          continue;
         const inDependency = /node_modules[\\/]/.test(event.file);
         out.push(
           finding(this.meta, {
@@ -478,4 +485,156 @@ export const hermesCompileError: Rule = {
   },
 };
 
-export const metroRules: Rule[] = [unableToResolveModule, bundleSyntaxError, hermesCompileError];
+// @babel/helper-create-class-features-plugin: "Static class blocks are not enabled. Please add
+// `@babel/plugin-transform-class-static-block` to your configuration."
+const FEATURE_NOT_ENABLED =
+  /^(?:.*?:\s+)?((?:Static class blocks|Class private methods|Class fields|Decorators) are not enabled\.)(?:\s+Please add `(@babel\/[\w-]+)` to your configuration\.)?/;
+// @babel/core: "Support for the experimental syntax 'decorators' isn't currently enabled (4:1):"
+const EXPERIMENTAL_SYNTAX = /Support for the experimental syntax '([^']+)' isn't currently enabled/;
+
+/** The file Babel names before the message (`/path/App.tsx: Static class blocks …`). */
+function babelFile(line: string): string | undefined {
+  return /((?:\/|[A-Za-z]:\\)[^:]+?\.[cm]?[jt]sx?):\s+(?:Static class|Class |Decorators|Support for)/.exec(
+    line,
+  )?.[1];
+}
+
+export const babelPluginMissing: Rule = {
+  meta: {
+    id: "javascript.babel-plugin-missing",
+    title: "Babel needs a plugin for syntax in this file",
+    platforms: ["javascript"],
+    scope: "log",
+    trigger:
+      "Babel's '<Feature> are not enabled. Please add `@babel/plugin-…` to your configuration.' or \"Support for the experimental syntax 'x' isn't currently enabled\" while bundling.",
+    evidence:
+      "The Babel error with the file and the plugin Babel names, the next line for the add-plugin hint, and with the project, the preset in use.",
+    versionScope: `@babel/core 7 (Metro, Expo CLI); class static blocks with @react-native/babel-preset through ${BABEL_MISSING_PLUGIN.staticBlocksMissingThroughReactNative}`,
+    references: BABEL_MISSING_PLUGIN.sources,
+    lastVerified: BABEL_MISSING_PLUGIN.lastVerified,
+    fixtures: ["logs/rn-issue-babel-static-block.log", "logs/metro-babel-experimental-syntax.log"],
+  },
+  run(ctx) {
+    const out: DraftFinding[] = [];
+    for (const log of ctx.logs) {
+      const lines = log.doc.lines;
+      let index = -1;
+      let feature: string | undefined;
+      let plugin: string | undefined;
+      for (let i = 0; i < lines.length && index < 0; i++) {
+        const f = FEATURE_NOT_ENABLED.exec(lines[i]!.trim());
+        const x = f ? null : EXPERIMENTAL_SYNTAX.exec(lines[i]!);
+        if (f) {
+          index = i;
+          feature = f[1]!.replace(/ are not enabled\.$/, "");
+          plugin = f[2];
+        } else if (x) {
+          index = i;
+          feature = `the experimental syntax '${x[1]}'`;
+          // "Add @babel/plugin-proposal-decorators (https://…) to the 'plugins' section …"
+          plugin = lines
+            .slice(i + 1, i + 14)
+            .map((l) => /^Add (@babel\/[\w-]+)/.exec(l.trim())?.[1])
+            .find(Boolean);
+        }
+      }
+      if (index < 0 || !feature) continue;
+      const file = babelFile(lines[index]!);
+      const inDependency = file ? /node_modules[\\/]/.test(file) : false;
+      const staticBlocks = plugin === "@babel/plugin-transform-class-static-block";
+      const preset =
+        ctx.project?.kind === "expo" ? "babel-preset-expo" : "@react-native/babel-preset";
+      out.push(
+        finding(this.meta, {
+          title: `Babel can't compile ${feature.toLowerCase().startsWith("the ") ? feature : feature.toLowerCase()}${file ? ` in ${file.split(/[\\/]/).pop()}` : ""}${plugin ? `: add ${plugin}` : ""}`,
+          severity: "error",
+          confidence: plugin ? "high" : "medium",
+          explanation:
+            `The code is valid JavaScript or TypeScript, but the Babel configuration that bundles it doesn't include the plugin for ${feature.toLowerCase().startsWith("the ") ? feature : feature.toLowerCase()}, so Babel stops. This isn't a typo in ${file ?? "the file"}.` +
+            (staticBlocks
+              ? ` @react-native/babel-preset doesn't include the class static block transform (react/react-native#59853); it's fixed on main (#59854) but not in a release through ${BABEL_MISSING_PLUGIN.staticBlocksMissingThroughReactNative}.`
+              : "") +
+            (inDependency
+              ? " The file is inside node_modules: the package ships this syntax untranspiled."
+              : ""),
+          evidence: [
+            logEvidence(log.doc, {
+              start: index,
+              end: Math.min(lines.length - 1, index + 6),
+            }),
+          ],
+          nextSteps: [
+            plugin
+              ? `Install the plugin (\`npm install -D ${plugin}\`) and add it to \`plugins\` in babel.config.js, keeping the ${preset} preset${staticBlocks ? "; if you list other class-feature plugins, put this one before them" : ""}.`
+              : `Add the Babel plugin for ${feature} to babel.config.js (Babel's message names it).`,
+            "Restart the bundler with a clean cache (`npx expo start --clear` or `npx react-native start --reset-cache`) so the new configuration is used.",
+            ...(inDependency
+              ? ["Or check for a release of the package that ships transpiled code."]
+              : []),
+          ],
+          verification: "The bundle builds without the Babel error.",
+        }),
+      );
+    }
+    return out;
+  },
+};
+
+const CODEGEN_ERROR = /\b(\w+ParserError): Module (\w+): (.+?)\s*$/;
+
+export const codegenSpecError: Rule = {
+  meta: {
+    id: "javascript.codegen-spec-error",
+    title: "React Native codegen rejected a native module spec",
+    platforms: ["javascript", "android", "ios"],
+    scope: "log",
+    trigger:
+      "React Native codegen output '<Name>ParserError: Module <Spec>: <message>' (for example UnsupportedGenericParserError) during pod install, a Gradle build, or a codegen run.",
+    evidence: "The codegen error with the spec name and the reason.",
+    versionScope: `React Native New Architecture codegen; Record<string, T> unsupported through ${RN_CODEGEN_PARSER.recordUnsupportedThrough}`,
+    references: RN_CODEGEN_PARSER.sources,
+    lastVerified: RN_CODEGEN_PARSER.lastVerified,
+    fixtures: ["logs/rn-issue-codegen-record.log"],
+  },
+  run(ctx) {
+    const out: DraftFinding[] = [];
+    for (const log of ctx.logs) {
+      const index = log.doc.lines.findIndex((l) => CODEGEN_ERROR.test(l));
+      if (index < 0) continue;
+      const [, errorClass, spec, message] = CODEGEN_ERROR.exec(log.doc.lines[index]!)!;
+      const record = /Unrecognized generic type 'Record'/.test(message!);
+      const generic = /Unrecognized generic type '([^']+)'/.exec(message!)?.[1];
+      out.push(
+        finding(this.meta, {
+          title: `Codegen rejected the ${spec} spec: ${message!.slice(0, 100)}`,
+          severity: "error",
+          confidence: "high",
+          explanation:
+            `React Native's codegen reads the TypeScript or Flow spec of each native module and generates native code from it. It refused ${spec} (${errorClass}): ${sentence(message!)} Codegen supports only a subset of TypeScript types, so valid TypeScript can still be rejected.` +
+            (record
+              ? ` \`Record<string, T>\` (and \`Readonly<Record<…>>\`) isn't recognized, while the equivalent \`{[key: string]: T}\` is (react/react-native#59981; fixed on main by #60079, not in a release through ${RN_CODEGEN_PARSER.recordUnsupportedThrough}).`
+              : ""),
+          evidence: [logEvidence(log.doc, { start: index, end: index })],
+          nextSteps: [
+            record
+              ? "Write the type as an index signature: `{[key: string]: T}` instead of `Record<string, T>`."
+              : generic
+                ? `Replace the generic type ${generic} with a type codegen supports (see the codegen type list in the React Native docs).`
+                : `Change the ${spec} spec so it uses only types codegen supports (see the React Native docs on codegen).`,
+            `If ${spec} belongs to a library, check for a newer release, or report the error to the library.`,
+          ],
+          verification: "Codegen runs (pod install or the Gradle build) without the error.",
+        }),
+      );
+    }
+    return out;
+  },
+};
+
+export const metroRules: Rule[] = [
+  unableToResolveModule,
+  bundleSyntaxError,
+  hermesCompileError,
+  babelPluginMissing,
+  codegenSpecError,
+];
