@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.11 (2026-12-01)
+
+From a sweep of the 410 issues opened in expo/expo, react/react-native and expo/eas-cli between Nov 5 and Nov 30, 2026, and an audit of the codebase. Fix status was checked against the published packages on 2026-11-30 (expo-modules-jsi 58.0.23/58.0.24, expo-dev-launcher 58.1.0, expo-widgets 58.0.30, expo-task-manager 58.0.14, expo-sqlite 57.0.7, @expo/config-plugins 55.0.7/58.0.9, @react-native/babel-preset and @react-native/codegen 0.88.1/0.89.0-rc.3, @babel/core 7.29), not only against issue comments.
+
+Wrong or misleading output fixed:
+
+- `ios.xcode27-exit-code-0-failure` told users on expo-modules-jsi 58.0.4 or later to look for another script phase. The false positive is back in 58.0.23 with Xcode 27.1 (expo/expo#54187), and 58.0.24 doesn't change the phase; the finding now says so and suggests Xcode 26.
+- Evidence that points at a single log line (an R8 stack frame, the ninja path, the ReactNativeHeaders line) had the wrong line number in logs larger than `--max-log-mb`.
+- `runtime.android-fatal-exception` missed `UnsatisfiedLinkError` for library names with a hyphen (`libexpo-sqlite.so`). It now says when a library wasn't packaged for the device's ABI, and names expo-sqlite 57.0.5's arm64-only build (fixed in 57.0.7).
+- `android.jdk-not-found` no longer says there's no JDK when `java -version` only timed out.
+- Findings, and the source files the scan reads, sort the same in every locale.
+- Config files that are themselves symbolic links aren't read, as docs/privacy.md promised. A podspec folder named in a log is only listed when it's inside the project.
+- `expo.config-plugins-module-missing` finds the plugin's package.json in a hoisted (monorepo) node_modules.
+- A log with a very long line (a printed bundle or data blob) could make `analyze` run for hours: `android.kotlin-metadata-incompatible` and the line normalizer used patterns whose time grows with the square of the line length. A 5 MB line now takes 0.1 s. Lines are cut to 64 KB before any pattern runs, which keeps every rule linear in the log size.
+- Random binary data that decodes to Unicode replacement characters is rejected as binary instead of analyzed.
+
+New rules: `ios.scheme-or-target-not-found` (EAS CLI's bundled sanitizer and app names with accented letters, expo/eas-cli#4715), `ios.xcodeproj-shared-file-reference` (Xcode 27, expo-sharing with expo-widgets), `android.gradle-project-not-found` (including expo-task-manager in buildFromSource), `android.precompiled-header-c-sources` (`usePrecompiledHeaders`), `expo.image-cache-race` (`Could not find MIME for Buffer <null>`), `expo.eas-ci-not-boolean` (`CI=TRUE`), `javascript.babel-plugin-missing` (static class blocks with @react-native/babel-preset, and Babel's "experimental syntax isn't currently enabled"), `javascript.codegen-spec-error` (`Record<string, T>` in a TurboModule spec).
+
+Better answers:
+
+- `ios.compile-error` knows two dependency errors with a confirmed cause: expo-dev-launcher's `cannot find 'axisBehavior' in scope` on Xcode 27.0 (fix merged, not released through 58.1.0) and expo-sqlite's `cannot find 'exsqlite3_*' in scope` (a build before `pod install`, kept by Xcode's shared module cache).
+- `ios.stale-node-binary` covers `node: cannot execute binary file`, and warns when the build still reported success without a JavaScript bundle (expo/eas-cli#4872).
+
 ## 0.1.10 (2026-11-05)
 
 From the open items in the 2026-10-28/29 thread research, and a sweep of the 169 issues opened in expo/expo, react/react-native and expo/eas-cli between Oct 28 and Nov 5, 2026. Each log was run through the tool before and after; version facts were checked against the projects' sources (foojay's README, React Native's stable branches, Expo's docs and @expo/package-manager, Gradle's start scripts, npm's docs) on 2026-11-05.
