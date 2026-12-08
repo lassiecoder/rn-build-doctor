@@ -91,7 +91,9 @@ Examples:
   $ rn-build-doctor scan
   $ rn-build-doctor analyze ./android-build.log
   $ npx eas build:view --json ... | rn-build-doctor analyze -
-  $ rn-build-doctor report --output report.md`,
+  $ rn-build-doctor report --output report.md
+
+Docs, supported checks, and issues: https://github.com/lassiecoder/rn-build-doctor`,
     );
 
   const common = (cmd: Command) =>

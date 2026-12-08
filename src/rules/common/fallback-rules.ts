@@ -75,7 +75,7 @@ export const noSupportedDiagnosis: PostRule = {
         nextSteps: [
           "Search for the earliest specific error line, not the final 'BUILD FAILED' summary.",
           "Share this report (after reviewing it) when asking for help, or run `rn-build-doctor explain` to get AI suggestions labeled as unverified.",
-          "If this is a common failure, consider contributing a rule (see CONTRIBUTING.md).",
+          "Help add support for it: open a 'Wrong or missing diagnosis' issue with the redacted report at https://github.com/lassiecoder/rn-build-doctor/issues/new?template=wrong-diagnosis.yml",
         ],
         limitations: ["No diagnosis was made. The excerpts are context, not a cause."],
       });
