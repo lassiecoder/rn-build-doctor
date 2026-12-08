@@ -1,5 +1,11 @@
 # RN Build Doctor
 
+[![npm version](https://img.shields.io/npm/v/rn-build-doctor)](https://www.npmjs.com/package/rn-build-doctor)
+[![npm downloads](https://img.shields.io/npm/dm/rn-build-doctor)](https://www.npmjs.com/package/rn-build-doctor)
+[![CI](https://github.com/lassiecoder/rn-build-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/lassiecoder/rn-build-doctor/actions/workflows/ci.yml)
+[![React Native Directory](https://img.shields.io/badge/React%20Native-Directory-61dafb)](https://reactnative.directory/package/rn-build-doctor)
+[![License: MIT](https://img.shields.io/npm/l/rn-build-doctor)](https://github.com/lassiecoder/rn-build-doctor/blob/main/LICENSE)
+
 Evidence-based diagnostics for React Native and Expo build, release, and startup failures.
 
 `rn-build-doctor` reads your project and the logs you give it, runs deterministic checks, and tells you:
@@ -166,6 +172,12 @@ The authors built this small benchmark alongside the rules, so treat it as a reg
 - It doesn't run builds. iOS logs can be analyzed on any OS, but reproducing an Xcode build needs macOS.
 - `app.config.js`/`ts` are read as text, never executed. Plugins declared only in dynamic config aren't checked.
 - Redaction can miss secrets in unusual formats.
+
+## Help it grow
+
+- **It fixed your build?** A [GitHub star](https://github.com/lassiecoder/rn-build-doctor) helps other React Native developers find it.
+- **It missed your failure, or got it wrong?** [Open a "Wrong or missing diagnosis" issue](https://github.com/lassiecoder/rn-build-doctor/issues/new?template=wrong-diagnosis.yml) with the redacted report. Real logs are what new rules are built from.
+- **Want to add a rule?** See [CONTRIBUTING.md](https://github.com/lassiecoder/rn-build-doctor/blob/main/CONTRIBUTING.md).
 
 ## Documentation
 

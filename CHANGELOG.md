@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- When a log gets "No supported diagnosis", the next steps now link straight to the "Wrong or missing diagnosis" issue form, so a missed failure can become a new rule.
+- `--help` ends with a link to the docs, supported checks, and issues.
+- README: npm, CI, license and React Native Directory badges, and a "Help it grow" section.
+
 ## 0.1.11 (2026-12-01)
 
 From a sweep of the 410 issues opened in expo/expo, react/react-native and expo/eas-cli between Nov 5 and Nov 30, 2026, and an audit of the codebase. Fix status was checked against the published packages on 2026-11-30 (expo-modules-jsi 58.0.23/58.0.24, expo-dev-launcher 58.1.0, expo-widgets 58.0.30, expo-task-manager 58.0.14, expo-sqlite 57.0.7, @expo/config-plugins 55.0.7/58.0.9, @react-native/babel-preset and @react-native/codegen 0.88.1/0.89.0-rc.3, @babel/core 7.29), not only against issue comments.
